@@ -84,13 +84,13 @@
         <div class="overlay-card">
           <h1 class="overlay-title" id="menuTitle">EXPLORER</h1>
           <p class="overlay-subtitle">Level 1: Sunken Sanctum · No time limit — explore at your own pace</p>
-          <button type="button" class="primary-btn" id="startBtn">Start Game</button>
-          <ul class="control-hints">
-            <li><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</li>
-            <li><kbd>E</kbd> Inspect Clue</li>
-            <li><kbd>P</kbd> / <kbd>Esc</kbd> Pause</li>
-            <li><kbd>R</kbd> Reset</li>
+          <ul class="tutorial-list" aria-label="Level 1 tutorial instructions">
+            <li><strong>Move:</strong> Use <kbd>WASD</kbd> or <kbd>Arrow Keys</kbd> to explore the ruins.</li>
+            <li><strong>Collect Artifacts:</strong> Walk over Golden Keys, Crystal Fragments &amp; Relics. Open <kbd>I</kbd> for Inventory.</li>
+            <li><strong>Investigate Clues:</strong> Approach glowing rune symbols and press <kbd>E</kbd> (or click) to read.</li>
+            <li><strong>Unlock Gates:</strong> Bring required keys, crystals, or clues to locked gates and press <kbd>E</kbd>.</li>
           </ul>
+          <button type="button" class="primary-btn" id="startBtn">Start Game</button>
         </div>
       </section>
 
@@ -156,6 +156,17 @@
           <span>Click any slot to inspect details</span>
           <span><kbd>I</kbd> / <kbd>Esc</kbd> Close</span>
         </div>
+      </aside>
+
+      <!-- Compact Level 1 In-Game Tutorial Strip -->
+      <aside class="tutorial-banner" id="tutorialBanner" aria-label="Level 1 quick tutorial" hidden>
+        <div class="tutorial-banner-items">
+          <span><kbd>WASD</kbd>/<kbd>Arrows</kbd> Move</span>
+          <span><kbd>Walk over</kbd> Collect Artifacts (<kbd>I</kbd> Bag)</span>
+          <span><kbd>E</kbd> Inspect Clues</span>
+          <span><kbd>E</kbd> Unlock Gates</span>
+        </div>
+        <button type="button" class="tutorial-dismiss" id="tutorialDismissBtn" aria-label="Dismiss tutorial">Got it</button>
       </aside>
 
       <!-- End Overlay (Time Up / All Relics Collected) -->

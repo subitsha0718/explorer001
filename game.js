@@ -388,6 +388,8 @@
     inventoryDetailMeta: document.getElementById("inventoryDetailMeta"),
     inventoryDetailDesc: document.getElementById("inventoryDetailDesc"),
     inventoryCloseBtn: document.getElementById("inventoryCloseBtn"),
+    tutorialBanner: document.getElementById("tutorialBanner"),
+    tutorialDismissBtn: document.getElementById("tutorialDismissBtn"),
     menuOverlay: document.getElementById("menuOverlay"),
     pauseOverlay: document.getElementById("pauseOverlay"),
     endOverlay: document.getElementById("endOverlay"),
@@ -441,6 +443,7 @@
   const game = {
     state: GAME_STATES.MENU,
     debug: false,
+    tutorialDismissed: false,
     inventoryOpen: false,
     selectedArtifactId: null,
     level: LEVEL_CONFIG.number,
@@ -2128,6 +2131,9 @@
     if (isMenu || isEnd) {
       setInventoryOpen(false);
     }
+    if (ui.tutorialBanner) {
+      ui.tutorialBanner.hidden = !isPlaying || game.tutorialDismissed || Boolean(game.activeClueId);
+    }
 
     if (isPlaying) {
       game.lastFrameTime = performance.now();
@@ -2214,10 +2220,16 @@
     if (ui.cluePanel) {
       ui.cluePanel.hidden = true;
     }
+    if (ui.tutorialBanner && game.state === GAME_STATES.PLAYING && !game.tutorialDismissed) {
+      ui.tutorialBanner.hidden = false;
+    }
   }
 
   function openClue(clue) {
     if (!clue) return;
+    if (ui.tutorialBanner) {
+      ui.tutorialBanner.hidden = true;
+    }
     const isNew = !game.discoveredClues.has(clue.id);
 
     if (isNew) {
@@ -4000,6 +4012,12 @@
 
     ui.inventoryCloseBtn.addEventListener("click", () => {
       setInventoryOpen(false);
+      canvas.focus();
+    });
+
+    ui.tutorialDismissBtn.addEventListener("click", () => {
+      game.tutorialDismissed = true;
+      ui.tutorialBanner.hidden = true;
       canvas.focus();
     });
 
