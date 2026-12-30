@@ -415,6 +415,8 @@
     startBtn: document.getElementById("startBtn"),
     resumeBtn: document.getElementById("resumeBtn"),
     resetBtn: document.getElementById("resetBtn"),
+    pauseMenuBtn: document.getElementById("pauseMenuBtn"),
+    endMenuBtn: document.getElementById("endMenuBtn"),
     nextLevelBtn: document.getElementById("nextLevelBtn"),
     playAgainBtn: document.getElementById("playAgainBtn"),
   };
@@ -4806,17 +4808,37 @@
     });
     ui.pauseBtn.addEventListener("click", togglePause);
     ui.resetBtn.addEventListener("click", () => {
-      resetWorld();
-      setState(GAME_STATES.PLAYING);
-      canvas.focus();
+      if (game.level === 2) {
+        startLevel2();
+      } else {
+        resetWorld();
+        setState(GAME_STATES.PLAYING);
+        canvas.focus();
+      }
     });
+    if (ui.pauseMenuBtn) {
+      ui.pauseMenuBtn.addEventListener("click", () => {
+        resetWorld();
+        setState(GAME_STATES.MENU);
+      });
+    }
+    if (ui.endMenuBtn) {
+      ui.endMenuBtn.addEventListener("click", () => {
+        resetWorld();
+        setState(GAME_STATES.MENU);
+      });
+    }
     if (ui.nextLevelBtn) {
       ui.nextLevelBtn.addEventListener("click", startLevel2);
     }
     ui.playAgainBtn.addEventListener("click", () => {
-      resetWorld();
-      setState(GAME_STATES.PLAYING);
-      canvas.focus();
+      if (game.level === 2) {
+        startLevel2();
+      } else {
+        resetWorld();
+        setState(GAME_STATES.PLAYING);
+        canvas.focus();
+      }
     });
     ui.debugBtn.addEventListener("click", toggleDebug);
   }
