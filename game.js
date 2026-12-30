@@ -379,6 +379,15 @@
     fpsReadout: document.getElementById("fpsReadout"),
     pauseBtn: document.getElementById("pauseBtn"),
     debugBtn: document.getElementById("debugBtn"),
+    inventoryBtn: document.getElementById("inventoryBtn"),
+    inventoryPanel: document.getElementById("inventoryPanel"),
+    inventoryCount: document.getElementById("inventoryCount"),
+    inventoryGrid: document.getElementById("inventoryGrid"),
+    inventoryDetailIcon: document.getElementById("inventoryDetailIcon"),
+    inventoryDetailName: document.getElementById("inventoryDetailName"),
+    inventoryDetailMeta: document.getElementById("inventoryDetailMeta"),
+    inventoryDetailDesc: document.getElementById("inventoryDetailDesc"),
+    inventoryCloseBtn: document.getElementById("inventoryCloseBtn"),
     menuOverlay: document.getElementById("menuOverlay"),
     pauseOverlay: document.getElementById("pauseOverlay"),
     endOverlay: document.getElementById("endOverlay"),
@@ -420,10 +429,20 @@
     embers: createEmbers(),
   };
 
+  // Inline SVG icons for the ivory inventory panel
+  const ARTIFACT_SVG_ICONS = Object.freeze({
+    key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="4.2" fill="currentColor" fill-opacity="0.22"/><path d="M12.2 12H21M17.5 12v3.2M20.2 12v2.4"/></svg>',
+    crystal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><polygon points="12 2.5 19.5 12 12 21.5 4.5 12" fill="currentColor" fill-opacity="0.22"/><polygon points="12 7 15.5 12 12 17 8.5 12" fill="currentColor"/></svg>',
+    relic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7.5" fill="currentColor" fill-opacity="0.16"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/><circle cx="12" cy="4.5" r="1.4" fill="currentColor"/><circle cx="19.5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor"/><circle cx="4.5" cy="12" r="1.4" fill="currentColor"/></svg>',
+    locked: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7" stroke-dasharray="3 3"/><path d="M9.8 9.8a2.2 2.2 0 1 1 3.5 1.8c-.8.5-1.3.9-1.3 1.9M12 16.5h.01"/></svg>',
+  });
+
   // Core game state
   const game = {
     state: GAME_STATES.MENU,
     debug: false,
+    inventoryOpen: false,
+    selectedArtifactId: null,
     level: LEVEL_CONFIG.number,
     score: 0,
     timeRemaining: LEVEL_CONFIG.timeLimit,
@@ -454,8 +473,12 @@
       {
         id: "key_west",
         kind: "key",
-        name: "Golden Key",
+        name: "West Wing Key",
+        shortLabel: "W. Key",
         points: 200,
+        location: "West Wing",
+        description: "A heavy bronze-gold key worn smooth along the bow. Its teeth match the ancient locks guarding the outer colonnade.",
+        hint: "Search along the shadowed stone pathway of the West Wing.",
         x: 274,
         y: 276,
         color: [251, 191, 36],
@@ -464,30 +487,67 @@
       {
         id: "key_east",
         kind: "key",
-        name: "Golden Key",
+        name: "East Wing Key",
+        shortLabel: "E. Key",
         points: 200,
+        location: "East Wing",
+        description: "Engraved with twin crescent grooves and still warm to the touch. Carried by a former keeper of the sunken galleries.",
+        hint: "Follow the broken flagstones leading into the East Wing.",
         x: 686,
         y: 276,
         color: [251, 191, 36],
         collected: false,
       },
       // Crystal Fragments (inside the 3 hidden chambers)
-      ...RUIN.hiddenChambers.map((ch) => ({
-        id: `crystal_${ch.id}`,
-        kind: "crystal",
-        name: "Crystal Fragment",
-        points: 250,
-        x: ch.seal.x,
-        y: ch.seal.y,
-        color: ch.color,
-        collected: false,
-      })),
+      ...RUIN.hiddenChambers.map((ch) => {
+        const meta = {
+          nw_sanctum: {
+            name: "Sanctum Crystal",
+            shortLabel: "NW Shard",
+            location: "NW Sanctum",
+            description: "A translucent teal prism humming with faint resonance. Its inner facets catch starlight even in deep shadow.",
+            hint: "Slip past the breached glyph wall in the north-west corner.",
+          },
+          ne_reliquary: {
+            name: "Reliquary Crystal",
+            shortLabel: "NE Shard",
+            location: "NE Reliquary",
+            description: "Recovered beside the obsidian altar, this shard vibrates softly whenever carried near carved ruin runes.",
+            hint: "Enter the narrow cracked archway in the north-east chamber.",
+          },
+          sw_alcove: {
+            name: "Alcove Crystal",
+            shortLabel: "SW Shard",
+            location: "SW Alcove",
+            description: "A frost-cool crystal fragment splintered from a larger lantern core. It glows brighter inside concealed walls.",
+            hint: "Trace the stepping stones through the south-west wall fissure.",
+          },
+        }[ch.id];
+        return {
+          id: `crystal_${ch.id}`,
+          kind: "crystal",
+          name: meta.name,
+          shortLabel: meta.shortLabel,
+          points: 250,
+          location: meta.location,
+          description: meta.description,
+          hint: meta.hint,
+          x: ch.seal.x,
+          y: ch.seal.y,
+          color: ch.color,
+          collected: false,
+        };
+      }),
       // Mysterious Relics
       {
         id: "relic_shrine",
         kind: "relic",
-        name: "Mysterious Relic",
+        name: "Echo Astrolabe",
+        shortLabel: "Astrolabe",
         points: 350,
+        location: "North Shrine",
+        description: "A small ringed relic whose inner sphere turns slowly on its own, pointing toward forgotten chambers beneath the stone.",
+        hint: "Investigate the stone causeway directly south of the North Monolith.",
         x: 480,
         y: 168,
         color: [192, 132, 252],
@@ -496,8 +556,12 @@
       {
         id: "relic_vault",
         kind: "relic",
-        name: "Mysterious Relic",
+        name: "Vault Signet",
+        shortLabel: "Signet",
         points: 350,
+        location: "Sealed Vault",
+        description: "An enigmatic violet seal found outside the twin stone doors. Its concentric rings mirror the lock carved into the vault.",
+        hint: "Approach the broken trail near the south-east sealed vault.",
         x: 682,
         y: 468,
         color: [192, 132, 252],
@@ -564,6 +628,81 @@
     ui.explorationStatus.textContent = statusText;
     ui.explorationPercent.textContent = `${pct}%`;
     ui.explorationFill.style.width = `${pct}%`;
+
+    renderInventoryPanel();
+  }
+
+  function renderInventoryPanel() {
+    if (!ui.inventoryGrid) return;
+    const collectedCount = game.artifacts.filter((a) => a.collected).length;
+    ui.inventoryCount.textContent = `${collectedCount} of ${game.artifacts.length} artifacts recovered`;
+
+    // Default selection to the first collected artifact if none chosen
+    if (!game.selectedArtifactId) {
+      const firstCollected = game.artifacts.find((a) => a.collected);
+      game.selectedArtifactId = firstCollected ? firstCollected.id : game.artifacts[0].id;
+    }
+
+    ui.inventoryGrid.innerHTML = "";
+    game.artifacts.forEach((art) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "inventory-slot";
+      btn.setAttribute("role", "option");
+      btn.dataset.kind = art.kind;
+      btn.dataset.collected = String(art.collected);
+      btn.dataset.selected = String(art.id === game.selectedArtifactId);
+      btn.setAttribute("aria-selected", String(art.id === game.selectedArtifactId));
+      btn.title = art.collected ? art.name : "Undiscovered artifact";
+
+      const icon = document.createElement("span");
+      icon.className = "inventory-slot-icon";
+      icon.innerHTML = art.collected ? ARTIFACT_SVG_ICONS[art.kind] : ARTIFACT_SVG_ICONS.locked;
+
+      const label = document.createElement("span");
+      label.className = "inventory-slot-label";
+      label.textContent = art.collected ? art.shortLabel : "???";
+
+      btn.appendChild(icon);
+      btn.appendChild(label);
+      btn.addEventListener("click", () => {
+        game.selectedArtifactId = art.id;
+        renderInventoryPanel();
+      });
+      ui.inventoryGrid.appendChild(btn);
+    });
+
+    const selected = game.artifacts.find((a) => a.id === game.selectedArtifactId) || game.artifacts[0];
+    if (selected.collected) {
+      ui.inventoryDetailIcon.dataset.kind = selected.kind;
+      ui.inventoryDetailIcon.innerHTML = ARTIFACT_SVG_ICONS[selected.kind];
+      ui.inventoryDetailName.textContent = selected.name;
+      ui.inventoryDetailMeta.textContent = `${selected.location} · +${selected.points}`;
+      ui.inventoryDetailDesc.textContent = selected.description;
+    } else {
+      ui.inventoryDetailIcon.dataset.kind = "locked";
+      ui.inventoryDetailIcon.innerHTML = ARTIFACT_SVG_ICONS.locked;
+      ui.inventoryDetailName.textContent = "Undiscovered Artifact";
+      ui.inventoryDetailMeta.textContent = "UNCOLLECTED";
+      ui.inventoryDetailDesc.textContent = selected.hint;
+    }
+  }
+
+  function setInventoryOpen(open) {
+    game.inventoryOpen = Boolean(open);
+    if (ui.inventoryPanel) {
+      ui.inventoryPanel.hidden = !game.inventoryOpen;
+    }
+    if (ui.inventoryBtn) {
+      ui.inventoryBtn.setAttribute("aria-pressed", String(game.inventoryOpen));
+    }
+    if (game.inventoryOpen) {
+      renderInventoryPanel();
+    }
+  }
+
+  function toggleInventory() {
+    setInventoryOpen(!game.inventoryOpen);
   }
 
   function createInitialPlayer() {
@@ -1650,6 +1789,9 @@
     if (!isPlaying) {
       closeCluePanel();
     }
+    if (isMenu || isEnd) {
+      setInventoryOpen(false);
+    }
 
     if (isPlaying) {
       game.lastFrameTime = performance.now();
@@ -1695,6 +1837,7 @@
     game.score = 0;
     game.timeRemaining = LEVEL_CONFIG.timeLimit;
     game.artifacts = createInitialArtifacts();
+    game.selectedArtifactId = null;
     game.discoveredClues = new Set();
     game.nearbyClueId = null;
     game.visitedZones = new Set(["entrance"]);
@@ -1848,11 +1991,21 @@
 
     if (!event.repeat) {
       if (code === "Escape") {
+        if (game.inventoryOpen) {
+          setInventoryOpen(false);
+          return;
+        }
         if (game.activeClueId) {
           closeCluePanel();
           return;
         }
         togglePause();
+        return;
+      }
+
+      if ((code === "KeyI" || code === "Tab") && game.state !== GAME_STATES.MENU) {
+        event.preventDefault();
+        toggleInventory();
         return;
       }
 
@@ -2163,6 +2316,7 @@
       const dy = p.y - art.y;
       if (dx * dx + dy * dy <= pickupSq) {
         art.collected = true;
+        game.selectedArtifactId = art.id;
         const pts = art.points || LEVEL_CONFIG.scorePerArtifact;
         game.score += pts;
         spawnPickupBurst(art.x, art.y, art.color);
@@ -3374,6 +3528,21 @@
     ui.clueCloseBtn.addEventListener("click", () => {
       closeCluePanel();
       canvas.focus();
+    });
+
+    ui.inventoryBtn.addEventListener("click", () => {
+      toggleInventory();
+      if (!game.inventoryOpen) canvas.focus();
+    });
+
+    ui.inventoryCloseBtn.addEventListener("click", () => {
+      setInventoryOpen(false);
+      canvas.focus();
+    });
+
+    ui.artifactsPill.addEventListener("click", () => {
+      toggleInventory();
+      if (!game.inventoryOpen) canvas.focus();
     });
 
     ui.startBtn.addEventListener("click", startGame);

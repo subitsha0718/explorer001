@@ -67,6 +67,9 @@
           </div>
 
           <span class="hud-item" id="fpsReadout" hidden>60 FPS</span>
+          <button type="button" class="hud-btn" id="inventoryBtn" aria-pressed="false" aria-controls="inventoryPanel" title="Open inventory (I)">
+            Inventory
+          </button>
           <button type="button" class="hud-btn" id="pauseBtn" aria-label="Pause game" hidden>
             Pause
           </button>
@@ -120,6 +123,39 @@
         <button type="button" class="clue-close" id="clueCloseBtn" aria-label="Close inscription">
           &times;
         </button>
+      </aside>
+
+      <!-- Ivory Inventory Panel -->
+      <aside class="inventory-panel" id="inventoryPanel" role="dialog" aria-modal="false" aria-labelledby="inventoryTitle" hidden>
+        <div class="inventory-header">
+          <div>
+            <h2 class="inventory-title" id="inventoryTitle">Expedition Satchel</h2>
+            <p class="inventory-subtitle" id="inventoryCount">0 of 7 artifacts recovered</p>
+          </div>
+          <button type="button" class="inventory-close" id="inventoryCloseBtn" aria-label="Close inventory">
+            &times;
+          </button>
+        </div>
+
+        <div class="inventory-grid" id="inventoryGrid" role="listbox" aria-label="Collected artifacts"></div>
+
+        <div class="inventory-detail" id="inventoryDetail">
+          <div class="inventory-detail-icon" id="inventoryDetailIcon" aria-hidden="true"></div>
+          <div class="inventory-detail-body">
+            <div class="inventory-detail-top">
+              <strong class="inventory-detail-name" id="inventoryDetailName">Select an artifact</strong>
+              <span class="inventory-detail-meta" id="inventoryDetailMeta"></span>
+            </div>
+            <p class="inventory-detail-desc" id="inventoryDetailDesc">
+              Explore the ancient ruin to recover Golden Keys, Crystal Fragments, and Mysterious Relics.
+            </p>
+          </div>
+        </div>
+
+        <div class="inventory-footer">
+          <span>Click any slot to inspect details</span>
+          <span><kbd>I</kbd> / <kbd>Esc</kbd> Close</span>
+        </div>
       </aside>
 
       <!-- End Overlay (Time Up / All Relics Collected) -->
