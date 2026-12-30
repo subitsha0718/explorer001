@@ -36,6 +36,11 @@
             </span>
             <span class="hud-value" id="artifactsValue">0/3</span>
           </div>
+
+          <div class="hud-pill hud-clues" id="cluesPill" title="Investigated clues">
+            <span class="hud-label">CLUES</span>
+            <span class="hud-value" id="cluesValue">0/6</span>
+          </div>
         </div>
 
         <div class="hud-group hud-center">
@@ -75,9 +80,9 @@
           <button type="button" class="primary-btn" id="startBtn">Start Game</button>
           <ul class="control-hints">
             <li><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</li>
+            <li><kbd>E</kbd> Inspect Clue</li>
             <li><kbd>P</kbd> / <kbd>Esc</kbd> Pause</li>
             <li><kbd>R</kbd> Reset</li>
-            <li><kbd>F3</kbd> Debug</li>
           </ul>
         </div>
       </section>
@@ -94,6 +99,25 @@
         </div>
       </section>
 
+      <!-- Ancient Inscription / Clue Panel -->
+      <aside class="clue-panel" id="cluePanel" role="status" aria-live="polite" hidden>
+        <div class="clue-glyph" id="clueGlyph" aria-hidden="true"></div>
+        <div class="clue-body">
+          <div class="clue-header">
+            <span class="clue-title" id="clueTitle">ANCIENT INSCRIPTION</span>
+            <span class="clue-badge" id="clueBadge">NEW CLUE · +75</span>
+          </div>
+          <p class="clue-text" id="clueText"></p>
+          <div class="clue-footer">
+            <span class="clue-progress" id="clueProgress">Clues discovered: 0/6</span>
+            <span class="clue-dismiss-hint"><kbd>E</kbd> / <kbd>Esc</kbd> Close</span>
+          </div>
+        </div>
+        <button type="button" class="clue-close" id="clueCloseBtn" aria-label="Close inscription">
+          &times;
+        </button>
+      </aside>
+
       <!-- End Overlay (Time Up / All Relics Collected) -->
       <section class="overlay" id="endOverlay" role="dialog" aria-modal="false" aria-labelledby="endTitle" hidden>
         <div class="overlay-card">
@@ -107,6 +131,10 @@
             <div>
               <dt>Relics</dt>
               <dd id="endArtifacts">0/3</dd>
+            </div>
+            <div>
+              <dt>Clues</dt>
+              <dd id="endClues">0/6</dd>
             </div>
             <div>
               <dt>Explored</dt>

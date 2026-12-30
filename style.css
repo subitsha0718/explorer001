@@ -184,6 +184,15 @@ body {
   color: var(--accent-teal);
 }
 
+/* Clues counter pill */
+.hud-clues {
+  border-color: rgba(251, 191, 36, 0.24);
+}
+
+.hud-clues .hud-value {
+  color: #fde68a;
+}
+
 /* Remaining timer */
 .hud-timer {
   padding: 0 12px;
@@ -375,13 +384,151 @@ body {
 
 .summary-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   margin: 0 0 20px;
   padding: 12px 10px;
   border-radius: var(--radius-sm);
   background: rgba(7, 12, 18, 0.65);
   border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+/* Ancient Inscription / Clue Panel */
+.clue-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: min(calc(100% - 28px), 520px);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(145deg, rgba(16, 24, 31, 0.94) 0%, rgba(10, 16, 22, 0.96) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(254, 243, 199, 0.12);
+  backdrop-filter: blur(8px);
+  z-index: 2;
+  animation: clue-rise 180ms ease-out;
+}
+
+.clue-panel[hidden] {
+  display: none;
+}
+
+@keyframes clue-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.clue-glyph {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  color: #fde68a;
+  flex-shrink: 0;
+}
+
+.clue-glyph svg {
+  width: 24px;
+  height: 24px;
+}
+
+.clue-body {
+  min-width: 0;
+}
+
+.clue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.clue-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
+.clue-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--accent-teal);
+  background: rgba(94, 234, 212, 0.12);
+  border: 1px solid rgba(94, 234, 212, 0.34);
+  white-space: nowrap;
+}
+
+.clue-badge[data-repeat="true"] {
+  color: var(--text-muted);
+  background: rgba(148, 163, 184, 0.1);
+  border-color: rgba(148, 163, 184, 0.25);
+}
+
+.clue-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #e2e8f0;
+  font-style: italic;
+}
+
+.clue-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.clue-dismiss-hint kbd {
+  font-size: 9.5px;
+  padding: 1px 5px;
+}
+
+.clue-close {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.65);
+  color: var(--text-muted);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 16px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+
+.clue-close:hover,
+.clue-close:focus-visible {
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.14);
+  outline: none;
 }
 
 .summary-stats dt {
@@ -518,8 +665,28 @@ kbd {
   }
 
   .artifact-slots,
+  .hud-clues .hud-label,
   .hud-timer .hud-label {
     display: none;
+  }
+
+  .clue-panel {
+    bottom: 8px;
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .clue-glyph {
+    width: 32px;
+    height: 32px;
+  }
+
+  .clue-text {
+    font-size: 11.5px;
+  }
+
+  .summary-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .overlay-card {

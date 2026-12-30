@@ -33,8 +33,79 @@
     timeLimit: 120, // seconds
     scorePerZone: 50,
     scorePerChamber: 100,
+    scorePerClue: 75,
     scorePerArtifact: 250,
     artifactPickupRadius: 30,
+    clueInteractRadius: 48,
+    clueAutoCloseRadius: 76,
+  });
+
+  // Ancient inscriptions & mysterious symbols the explorer can investigate
+  const CLUES = Object.freeze([
+    {
+      id: "plaza_sundial",
+      symbol: "compass",
+      x: 480,
+      y: 278,
+      title: "Sundial Inscription",
+      text: "\"Where three shadows fall, the stone still breathes. Seek the breaches to the north-west, north-east, and south-west.\"",
+    },
+    {
+      id: "north_monolith",
+      symbol: "monolith",
+      x: 480,
+      y: 122,
+      title: "Monolith of Echoes",
+      text: "\"Three luminous shards sleep behind fractured walls. Gather their light before the lanterns dim.\"",
+    },
+    {
+      id: "west_glyph",
+      symbol: "eye",
+      x: 150,
+      y: 238,
+      title: "Watcher's Rune",
+      text: "\"An etched eye gazes north through the breach—beyond lies the sunken sanctum's first relic.\"",
+    },
+    {
+      id: "east_glyph",
+      symbol: "diamond",
+      x: 806,
+      y: 244,
+      title: "Reliquary Mark",
+      text: "\"Chiseled beneath the archway: 'Inside silent obsidian, the jade shard endures.'\"",
+    },
+    {
+      id: "sw_fissure",
+      symbol: "spiral",
+      x: 252,
+      y: 441,
+      title: "Cracked Fissure Sigil",
+      text: "\"Cold mist curls through the broken masonry. Something glimmers behind the rubble to the west.\"",
+    },
+    {
+      id: "vault_seal",
+      symbol: "key",
+      x: 812,
+      y: 382,
+      title: "Sealed Vault Inscription",
+      text: "\"A hairline seam hums beneath the dust: 'Only the united radiance of all three relics wakes this door.'\"",
+    },
+  ]);
+
+  // Crisp inline SVG glyphs matching the canvas-drawn clue symbols
+  const CLUE_SVG_ICONS = Object.freeze({
+    compass:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><polygon points="12 7 14 12 12 17 10 12" fill="currentColor" stroke="none"/></svg>',
+    monolith:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V8l5-4 5 4v12Z"/><path d="M12 9v7M9.5 12h5"/></svg>',
+    eye:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg>',
+    diamond:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 20 12 12 21 4 12"/><polygon points="12 8 16 12 12 16 8 12" fill="currentColor" stroke="none"/></svg>',
+    spiral:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 12a2 2 0 1 0 2-2 4 4 0 1 0-4 4 6 6 0 1 0 6-6 8 8 0 0 0-8 8"/></svg>',
+    key:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></svg>',
   });
 
   // Named exploration zones covering main wings and the 3 hidden chambers
@@ -290,6 +361,15 @@
     artifactsPill: document.getElementById("artifactsPill"),
     artifactsValue: document.getElementById("artifactsValue"),
     artifactGems: Array.from(document.querySelectorAll("#artifactSlots .artifact-gem")),
+    cluesPill: document.getElementById("cluesPill"),
+    cluesValue: document.getElementById("cluesValue"),
+    cluePanel: document.getElementById("cluePanel"),
+    clueGlyph: document.getElementById("clueGlyph"),
+    clueTitle: document.getElementById("clueTitle"),
+    clueBadge: document.getElementById("clueBadge"),
+    clueText: document.getElementById("clueText"),
+    clueProgress: document.getElementById("clueProgress"),
+    clueCloseBtn: document.getElementById("clueCloseBtn"),
     timerPill: document.getElementById("timerPill"),
     timeValue: document.getElementById("timeValue"),
     explorePill: document.getElementById("explorePill"),
@@ -306,6 +386,7 @@
     endSubtitle: document.getElementById("endSubtitle"),
     endScore: document.getElementById("endScore"),
     endArtifacts: document.getElementById("endArtifacts"),
+    endClues: document.getElementById("endClues"),
     endExplored: document.getElementById("endExplored"),
     startBtn: document.getElementById("startBtn"),
     resumeBtn: document.getElementById("resumeBtn"),
@@ -347,6 +428,9 @@
     score: 0,
     timeRemaining: LEVEL_CONFIG.timeLimit,
     artifacts: createInitialArtifacts(),
+    discoveredClues: new Set(),
+    nearbyClueId: null,
+    activeClueId: null,
     visitedZones: new Set(["entrance"]),
     currentZoneLabel: "ENTRANCE",
     hudSyncTimer: 0,
@@ -400,6 +484,7 @@
     ui.levelValue.textContent = String(game.level);
     ui.scoreValue.textContent = String(game.score).padStart(4, "0");
     ui.artifactsValue.textContent = `${collectedCount}/${totalArtifacts}`;
+    ui.cluesValue.textContent = `${game.discoveredClues.size}/${CLUES.length}`;
 
     ui.artifactGems.forEach((gem, idx) => {
       gem.dataset.collected = String(Boolean(game.artifacts[idx] && game.artifacts[idx].collected));
@@ -1509,7 +1594,12 @@
           : "The ancient ruin seals itself once more.";
       ui.endScore.textContent = String(game.score).padStart(4, "0");
       ui.endArtifacts.textContent = `${collected}/${game.artifacts.length}`;
+      ui.endClues.textContent = `${game.discoveredClues.size}/${CLUES.length}`;
       ui.endExplored.textContent = `${pct}%`;
+    }
+
+    if (!isPlaying) {
+      closeCluePanel();
     }
 
     if (isPlaying) {
@@ -1550,11 +1640,14 @@
 
   function resetWorld() {
     clearMovementInput();
+    closeCluePanel();
     game.player = createInitialPlayer();
     game.level = LEVEL_CONFIG.number;
     game.score = 0;
     game.timeRemaining = LEVEL_CONFIG.timeLimit;
     game.artifacts = createInitialArtifacts();
+    game.discoveredClues = new Set();
+    game.nearbyClueId = null;
     game.visitedZones = new Set(["entrance"]);
     game.currentZoneLabel = "ENTRANCE";
     game.pickupBursts = [];
@@ -1562,6 +1655,70 @@
     game.accumulator = 0;
     game.hudSyncTimer = 0;
     syncHud();
+  }
+
+  function findClueById(id) {
+    return CLUES.find((c) => c.id === id) || null;
+  }
+
+  function findNearestClue(px, py, maxRadius) {
+    let best = null;
+    let bestDistSq = maxRadius * maxRadius;
+    for (let i = 0; i < CLUES.length; i++) {
+      const clue = CLUES[i];
+      const dx = px - clue.x;
+      const dy = py - clue.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        best = clue;
+      }
+    }
+    return best;
+  }
+
+  function closeCluePanel() {
+    game.activeClueId = null;
+    if (ui.cluePanel) {
+      ui.cluePanel.hidden = true;
+    }
+  }
+
+  function openClue(clue) {
+    if (!clue) return;
+    const isNew = !game.discoveredClues.has(clue.id);
+
+    if (isNew) {
+      game.discoveredClues.add(clue.id);
+      game.score += LEVEL_CONFIG.scorePerClue;
+      spawnPickupBurst(clue.x, clue.y, [251, 191, 36]);
+      bumpHudPill(ui.cluesPill);
+      bumpHudPill(ui.scoreValue.parentElement);
+      syncHud();
+    }
+
+    game.activeClueId = clue.id;
+    ui.clueGlyph.innerHTML = CLUE_SVG_ICONS[clue.symbol] || CLUE_SVG_ICONS.diamond;
+    ui.clueTitle.textContent = clue.title;
+    ui.clueText.textContent = clue.text;
+    ui.clueBadge.textContent = isNew ? `NEW CLUE · +${LEVEL_CONFIG.scorePerClue}` : "LOGGED";
+    ui.clueBadge.dataset.repeat = String(!isNew);
+    ui.clueProgress.textContent = `Clues discovered: ${game.discoveredClues.size}/${CLUES.length}`;
+    ui.cluePanel.hidden = false;
+  }
+
+  function toggleInvestigateClue() {
+    if (game.state !== GAME_STATES.PLAYING) return false;
+    if (game.activeClueId) {
+      closeCluePanel();
+      return true;
+    }
+    const clue = findClueById(game.nearbyClueId);
+    if (clue) {
+      openClue(clue);
+      return true;
+    }
+    return false;
   }
 
   function toggleDebug() {
@@ -1640,9 +1797,30 @@
     }
 
     if (!event.repeat) {
-      if (code === "Escape" || code === "KeyP") {
+      if (code === "Escape") {
+        if (game.activeClueId) {
+          closeCluePanel();
+          return;
+        }
         togglePause();
         return;
+      }
+
+      if (code === "KeyP") {
+        togglePause();
+        return;
+      }
+
+      if (code === "KeyE" && game.state === GAME_STATES.PLAYING) {
+        toggleInvestigateClue();
+        return;
+      }
+
+      if ((code === "Enter" || code === "Space") && game.state === GAME_STATES.PLAYING) {
+        if (game.activeClueId || game.nearbyClueId) {
+          toggleInvestigateClue();
+          return;
+        }
       }
 
       if (code === "KeyR" && game.state !== GAME_STATES.MENU) {
@@ -1906,6 +2084,23 @@
           hudChanged = true;
         }
         break;
+      }
+    }
+
+    // Track closest ancient inscription/clue & auto-dismiss if player walks away
+    const nearest = findNearestClue(p.x, p.y, LEVEL_CONFIG.clueInteractRadius);
+    game.nearbyClueId = nearest ? nearest.id : null;
+
+    if (game.activeClueId) {
+      const active = findClueById(game.activeClueId);
+      if (!active) {
+        closeCluePanel();
+      } else {
+        const dx = p.x - active.x;
+        const dy = p.y - active.y;
+        if (dx * dx + dy * dy > LEVEL_CONFIG.clueAutoCloseRadius * LEVEL_CONFIG.clueAutoCloseRadius) {
+          closeCluePanel();
+        }
       }
     }
 
@@ -2816,6 +3011,148 @@
     });
   }
 
+  function drawClueSymbol(c, symbol, r) {
+    c.beginPath();
+    if (symbol === "compass") {
+      c.arc(0, 0, r, 0, Math.PI * 2);
+      c.moveTo(0, -r * 1.25);
+      c.lineTo(0, -r * 0.45);
+      c.moveTo(0, r * 0.45);
+      c.lineTo(0, r * 1.25);
+      c.moveTo(-r * 1.25, 0);
+      c.lineTo(-r * 0.45, 0);
+      c.moveTo(r * 0.45, 0);
+      c.lineTo(r * 1.25, 0);
+    } else if (symbol === "monolith") {
+      c.moveTo(-r * 0.6, r * 0.85);
+      c.lineTo(-r * 0.6, -r * 0.45);
+      c.lineTo(0, -r * 0.95);
+      c.lineTo(r * 0.6, -r * 0.45);
+      c.lineTo(r * 0.6, r * 0.85);
+      c.closePath();
+      c.moveTo(0, -r * 0.4);
+      c.lineTo(0, r * 0.55);
+      c.moveTo(-r * 0.32, r * 0.05);
+      c.lineTo(r * 0.32, r * 0.05);
+    } else if (symbol === "eye") {
+      c.moveTo(-r * 1.05, 0);
+      c.quadraticCurveTo(0, -r * 0.95, r * 1.05, 0);
+      c.quadraticCurveTo(0, r * 0.95, -r * 1.05, 0);
+      c.moveTo(r * 0.32, 0);
+      c.arc(0, 0, r * 0.32, 0, Math.PI * 2);
+    } else if (symbol === "diamond") {
+      c.moveTo(0, -r);
+      c.lineTo(r * 0.88, 0);
+      c.lineTo(0, r);
+      c.lineTo(-r * 0.88, 0);
+      c.closePath();
+      c.moveTo(0, -r * 0.48);
+      c.lineTo(r * 0.42, 0);
+      c.lineTo(0, r * 0.48);
+      c.lineTo(-r * 0.42, 0);
+      c.closePath();
+    } else if (symbol === "spiral") {
+      for (let i = 0; i <= 26; i++) {
+        const a = i * 0.42;
+        const rr = (i / 26) * r;
+        const sx = Math.cos(a) * rr;
+        const sy = Math.sin(a) * rr;
+        if (i === 0) c.moveTo(sx, sy);
+        else c.lineTo(sx, sy);
+      }
+    } else {
+      // key
+      c.arc(-r * 0.42, 0, r * 0.42, 0, Math.PI * 2);
+      c.moveTo(0, 0);
+      c.lineTo(r * 1.02, 0);
+      c.moveTo(r * 0.56, 0);
+      c.lineTo(r * 0.56, r * 0.46);
+      c.moveTo(r * 0.92, 0);
+      c.lineTo(r * 0.92, r * 0.32);
+    }
+    c.stroke();
+  }
+
+  function renderClues() {
+    const t = game.ambientTime;
+
+    CLUES.forEach((clue, idx) => {
+      const discovered = game.discoveredClues.has(clue.id);
+      const isNearby = game.state === GAME_STATES.PLAYING && game.nearbyClueId === clue.id;
+      const pulse = 0.68 + Math.sin(t * 2.2 + idx * 1.3) * 0.32;
+      const radius = isNearby ? 20 : 15 + pulse * 1.5;
+
+      ctx.save();
+      ctx.translate(clue.x, clue.y);
+
+      // Floor rune halo (warm amber when undiscovered/nearby, calm teal once logged)
+      const rgb = isNearby || !discovered ? "251, 191, 36" : "94, 234, 212";
+      const haloAlpha = isNearby ? 0.38 : discovered ? 0.14 : 0.22 * pulse;
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, radius * 1.7);
+      glow.addColorStop(0, `rgba(${rgb}, ${haloAlpha})`);
+      glow.addColorStop(1, `rgba(${rgb}, 0)`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 1.7, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Etched stone plaque ring
+      ctx.strokeStyle = isNearby
+        ? "rgba(254, 240, 138, 0.95)"
+        : discovered
+        ? "rgba(94, 234, 212, 0.52)"
+        : `rgba(251, 191, 36, ${0.42 + pulse * 0.28})`;
+      ctx.lineWidth = isNearby ? 1.8 : 1.3;
+      ctx.setLineDash(discovered ? [] : [4, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Inner ancient geometric inscription symbol
+      ctx.strokeStyle = isNearby
+        ? "#fef08a"
+        : discovered
+        ? "rgba(153, 246, 228, 0.78)"
+        : `rgba(253, 224, 71, ${0.65 + pulse * 0.28})`;
+      ctx.lineWidth = 1.6;
+      drawClueSymbol(ctx, clue.symbol, 7.5);
+
+      ctx.restore();
+    });
+  }
+
+  function renderCluePrompt() {
+    if (game.state !== GAME_STATES.PLAYING || !game.nearbyClueId || game.activeClueId) return;
+    const clue = findClueById(game.nearbyClueId);
+    if (!clue) return;
+
+    const discovered = game.discoveredClues.has(clue.id);
+    const label = discovered ? "[E] Read Again" : "[E] Inspect";
+    const bob = Math.sin(game.ambientTime * 4.2) * 2;
+    const px = clue.x;
+    const py = Math.max(54, clue.y - 34 + bob);
+
+    ctx.save();
+    ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+    const textW = ctx.measureText(label).width;
+    const boxW = textW + 16;
+    const boxH = 22;
+
+    ctx.fillStyle = "rgba(8, 13, 19, 0.88)";
+    ctx.strokeStyle = discovered ? "rgba(94, 234, 212, 0.65)" : "rgba(251, 191, 36, 0.85)";
+    ctx.lineWidth = 1.3;
+    drawRoundedRectPath(ctx, px - boxW / 2, py - boxH / 2, boxW, boxH, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = discovered ? "#ccfbf1" : "#fef08a";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, px, py + 0.5);
+    ctx.restore();
+  }
+
   function render() {
     // Blit pre-rendered ancient ruin architecture & stone textures
     ctx.drawImage(ruinCanvas, 0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
@@ -2824,6 +3161,7 @@
     renderChamberAtmosphere();
     renderBrazierLightPools();
     renderExplorerLanternGlow();
+    renderClues();
     renderArtifacts();
 
     // Active explorer entity
@@ -2833,6 +3171,7 @@
     renderBrazierFlames();
     renderMoonlightShaftsAndDust();
 
+    renderCluePrompt();
     renderDebugOverlay();
   }
 
@@ -2885,9 +3224,21 @@
       updatePointerCoords(e);
       input.pointer.down = true;
       canvas.focus();
+      // Allow clicking directly on a nearby ancient inscription to inspect it
+      if (game.state === GAME_STATES.PLAYING && game.nearbyClueId) {
+        const clicked = findNearestClue(input.pointer.x, input.pointer.y, 28);
+        if (clicked && clicked.id === game.nearbyClueId) {
+          toggleInvestigateClue();
+        }
+      }
     });
     window.addEventListener("pointerup", () => {
       input.pointer.down = false;
+    });
+
+    ui.clueCloseBtn.addEventListener("click", () => {
+      closeCluePanel();
+      canvas.focus();
     });
 
     ui.startBtn.addEventListener("click", startGame);
