@@ -48,7 +48,7 @@
       x: 480,
       y: 278,
       title: "Sundial Inscription",
-      text: "\"Where three shadows fall, the stone still breathes. Seek the breaches to the north-west, north-east, and south-west.\"",
+      text: "\"Walk the true route around the plaza: begin at the Watcher's Eye (West), rise to the Monolith (North), cross to the Diamond (East), and return to the Sundial (South).\"",
     },
     {
       id: "north_monolith",
@@ -449,6 +449,7 @@
     artifacts: createInitialArtifacts(),
     gates: createInitialGates(),
     nearbyGateId: null,
+    routePuzzle: createInitialRoutePuzzle(),
     discoveredClues: new Set(),
     nearbyClueId: null,
     activeClueId: null,
@@ -468,6 +469,191 @@
     dpr: 1,
     player: createInitialPlayer(),
   };
+
+  // Route Discovery pathway puzzle: step on the 4 plaza rune stones in clue order
+  const ROUTE_SEQUENCE = Object.freeze(["west", "north", "east", "south"]);
+
+  function createInitialRoutePuzzle() {
+    return {
+      solved: false,
+      stepIndex: 0,
+      activeNodeId: null,
+      wrongFlashTimer: 0,
+      wrongNodeId: null,
+      nodes: [
+        { id: "west", label: "West", symbol: "eye", x: 414, y: 278, r: 17, lit: false },
+        { id: "north", label: "North", symbol: "monolith", x: 480, y: 212, r: 17, lit: false },
+        { id: "east", label: "East", symbol: "diamond", x: 546, y: 278, r: 17, lit: false },
+        { id: "south", label: "South", symbol: "compass", x: 480, y: 344, r: 17, lit: false },
+      ],
+    };
+  }
+
+  function updateRoutePuzzle(p, dt) {
+    const rp = game.routePuzzle;
+    if (!rp) return;
+
+    if (rp.wrongFlashTimer > 0) {
+      rp.wrongFlashTimer = Math.max(0, rp.wrongFlashTimer - dt);
+      if (rp.wrongFlashTimer === 0) rp.wrongNodeId = null;
+    }
+
+    if (rp.solved) return;
+
+    // Check which rune stone (if any) the explorer is standing on
+    let current = null;
+    for (let i = 0; i < rp.nodes.length; i++) {
+      const n = rp.nodes[i];
+      const dx = p.x - n.x;
+      const dy = p.y - n.y;
+      if (dx * dx + dy * dy <= (n.r + 7) * (n.r + 7)) {
+        current = n;
+        break;
+      }
+    }
+
+    if (!current) {
+      rp.activeNodeId = null;
+      return;
+    }
+
+    // Trigger only once per step-on
+    if (rp.activeNodeId === current.id) return;
+    rp.activeNodeId = current.id;
+
+    // Ignore already-lit nodes so backtracking doesn't break progress
+    if (current.lit) return;
+
+    const expectedId = ROUTE_SEQUENCE[rp.stepIndex];
+    if (current.id === expectedId) {
+      current.lit = true;
+      rp.stepIndex += 1;
+      spawnPickupBurst(current.x, current.y, [94, 234, 212]);
+
+      if (rp.stepIndex >= ROUTE_SEQUENCE.length) {
+        rp.solved = true;
+        game.score += 300;
+        game.floatingPopups.push({
+          x: RUIN.plaza.x,
+          y: RUIN.plaza.y - 34,
+          text: "Route Discovered! +300",
+          color: [251, 191, 36],
+          life: 0,
+          maxLife: 1.8,
+        });
+        bumpHudPill(ui.scoreValue.parentElement);
+        syncHud();
+      } else {
+        game.score += 50;
+        game.floatingPopups.push({
+          x: current.x,
+          y: current.y - 18,
+          text: `Route ${rp.stepIndex}/4: ${current.label}`,
+          color: [94, 234, 212],
+          life: 0,
+          maxLife: 1.0,
+        });
+        bumpHudPill(ui.scoreValue.parentElement);
+        syncHud();
+      }
+    } else if (rp.stepIndex > 0) {
+      // Wrong step resets the route sequence
+      rp.wrongNodeId = current.id;
+      rp.wrongFlashTimer = 0.55;
+      rp.stepIndex = 0;
+      rp.nodes.forEach((n) => {
+        n.lit = false;
+      });
+      game.floatingPopups.push({
+        x: current.x,
+        y: current.y - 18,
+        text: "Wrong path — start at West",
+        color: [251, 113, 133],
+        life: 0,
+        maxLife: 1.2,
+      });
+    } else {
+      rp.wrongNodeId = current.id;
+      rp.wrongFlashTimer = 0.45;
+      game.floatingPopups.push({
+        x: current.x,
+        y: current.y - 18,
+        text: "Inspect the Sundial clue (West first)",
+        color: [251, 191, 36],
+        life: 0,
+        maxLife: 1.15,
+      });
+    }
+  }
+
+  function renderRoutePuzzle() {
+    const rp = game.routePuzzle;
+    if (!rp) return;
+    const t = game.ambientTime;
+
+    // Connecting glowing route lines between solved steps
+    if (rp.stepIndex > 1 || rp.solved) {
+      ctx.save();
+      ctx.strokeStyle = rp.solved
+        ? "rgba(251, 191, 36, 0.72)"
+        : "rgba(94, 234, 212, 0.58)";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      const count = rp.solved ? ROUTE_SEQUENCE.length : rp.stepIndex;
+      for (let i = 0; i < count; i++) {
+        const n = rp.nodes.find((item) => item.id === ROUTE_SEQUENCE[i]);
+        if (!n) continue;
+        if (i === 0) ctx.moveTo(n.x, n.y);
+        else ctx.lineTo(n.x, n.y);
+      }
+      if (rp.solved) ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Individual rune stepping-stones
+    rp.nodes.forEach((n, idx) => {
+      const isWrong = rp.wrongNodeId === n.id && rp.wrongFlashTimer > 0;
+      const pulse = 0.7 + Math.sin(t * 2.4 + idx * 1.1) * 0.3;
+
+      ctx.save();
+      ctx.translate(n.x, n.y);
+
+      const rgb = isWrong
+        ? "251, 113, 133"
+        : rp.solved
+        ? "251, 191, 36"
+        : n.lit
+        ? "94, 234, 212"
+        : "148, 163, 184";
+
+      if (n.lit || isWrong || rp.solved) {
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, n.r + 12);
+        glow.addColorStop(0, `rgba(${rgb}, ${0.42 * pulse})`);
+        glow.addColorStop(1, `rgba(${rgb}, 0)`);
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, n.r + 12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = n.lit || rp.solved
+        ? "rgba(15, 36, 40, 0.88)"
+        : "rgba(15, 22, 30, 0.78)";
+      ctx.strokeStyle = `rgba(${rgb}, ${n.lit || isWrong || rp.solved ? 0.92 : 0.45})`;
+      ctx.lineWidth = n.lit || rp.solved ? 2 : 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, n.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(${rgb}, ${n.lit || isWrong || rp.solved ? 1 : 0.68})`;
+      ctx.lineWidth = 1.5;
+      drawClueSymbol(ctx, n.symbol, 7);
+
+      ctx.restore();
+    });
+  }
 
   function createInitialGates() {
     return [
@@ -1981,6 +2167,7 @@
     game.timeRemaining = LEVEL_CONFIG.timeLimit;
     game.artifacts = createInitialArtifacts();
     game.gates = createInitialGates();
+    game.routePuzzle = createInitialRoutePuzzle();
     game.nearbyGateId = null;
     game.selectedArtifactId = null;
     game.discoveredClues = new Set();
@@ -2547,6 +2734,7 @@
     p.y += p.vy * dt;
 
     resolveRuinCollisions(p);
+    updateRoutePuzzle(p, dt);
     updateExplorationAndArtifacts(p);
 
     // Update artifact pickup burst particles
@@ -3713,6 +3901,7 @@
     renderChamberAtmosphere();
     renderBrazierLightPools();
     renderExplorerLanternGlow();
+    renderRoutePuzzle();
     renderAncientGates();
     renderClues();
     renderArtifacts();
