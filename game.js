@@ -2285,6 +2285,153 @@
     ];
   }
 
+  function createMovingBlockers(level) {
+    const speedScale = level === 2 ? 1.4 : 1.0;
+    return [
+      {
+        id: "blocker_west",
+        x: 248,
+        y: 266,
+        w: 22,
+        h: 34,
+        minY: 224,
+        maxY: 316,
+        vy: 56 * speedScale,
+      },
+      {
+        id: "blocker_east",
+        x: 690,
+        y: 296,
+        w: 22,
+        h: 34,
+        minY: 224,
+        maxY: 316,
+        vy: -56 * speedScale,
+      },
+    ];
+  }
+
+  function createRotatingBarriers(level) {
+    const speedScale = level === 2 ? 1.45 : 1.0;
+    return [
+      {
+        id: "rotator_south",
+        x: 480,
+        y: 416,
+        halfLen: 46,
+        thickness: 6,
+        angle: 0,
+        speed: 0.95 * speedScale,
+      },
+      {
+        id: "rotator_north",
+        x: 480,
+        y: 162,
+        halfLen: 42,
+        thickness: 6,
+        angle: Math.PI / 2,
+        speed: -1.05 * speedScale,
+      },
+    ];
+  }
+
+  function updateMovingMechanisms(dt) {
+    if (game.blockers) {
+      for (let i = 0; i < game.blockers.length; i++) {
+        const b = game.blockers[i];
+        b.y += b.vy * dt;
+        if (b.y < b.minY) {
+          b.y = b.minY;
+          b.vy = Math.abs(b.vy);
+        } else if (b.y > b.maxY) {
+          b.y = b.maxY;
+          b.vy = -Math.abs(b.vy);
+        }
+      }
+    }
+
+    if (game.rotators) {
+      for (let i = 0; i < game.rotators.length; i++) {
+        const rot = game.rotators[i];
+        rot.angle += rot.speed * dt;
+      }
+    }
+  }
+
+  function renderMovingMechanisms() {
+    // Sliding heavy stone blockers
+    if (game.blockers) {
+      game.blockers.forEach((b) => {
+        ctx.save();
+        ctx.fillStyle = "rgba(4, 7, 11, 0.5)";
+        ctx.fillRect(b.x + 4, b.y + 5, b.w, b.h);
+
+        const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
+        grad.addColorStop(0, "#5b6469");
+        grad.addColorStop(1, "#2a3136");
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+        ctx.lineWidth = 1.5;
+        drawRoundedRectPath(ctx, b.x, b.y, b.w, b.h, 3);
+        ctx.fill();
+        ctx.stroke();
+
+        // Central glowing rune stripe
+        ctx.fillStyle = "rgba(251, 191, 36, 0.75)";
+        ctx.fillRect(b.x + b.w / 2 - 2, b.y + 6, 4, b.h - 12);
+        ctx.restore();
+      });
+    }
+
+    // Rotating stone-and-energy barriers
+    if (game.rotators) {
+      game.rotators.forEach((rot) => {
+        const ux = Math.cos(rot.angle);
+        const uy = Math.sin(rot.angle);
+        const ax = rot.x - ux * rot.halfLen;
+        const ay = rot.y - uy * rot.halfLen;
+        const bx = rot.x + ux * rot.halfLen;
+        const by = rot.y + uy * rot.halfLen;
+
+        ctx.save();
+        // Sweeping barrier shadow
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "rgba(4, 7, 11, 0.45)";
+        ctx.lineWidth = rot.thickness * 2 + 2;
+        ctx.beginPath();
+        ctx.moveTo(ax + 3, ay + 4);
+        ctx.lineTo(bx + 3, by + 4);
+        ctx.stroke();
+
+        // Barrier body
+        ctx.strokeStyle = "#475569";
+        ctx.lineWidth = rot.thickness * 2;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+
+        // Glowing amber edge beam
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.85)";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+
+        // Center pivot hub
+        ctx.fillStyle = "#1e293b";
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(rot.x, rot.y, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+  }
+
   function startLevel2() {
     clearMovementInput();
     closeCluePanel();
@@ -2297,6 +2444,8 @@
     game.gates = createInitialGates();
     game.routePuzzle = createInitialRoutePuzzle();
     game.sentinels = createLevel2Sentinels();
+    game.blockers = createMovingBlockers(2);
+    game.rotators = createRotatingBarriers(2);
     game.nearbyGateId = null;
     game.selectedArtifactId = null;
     game.discoveredClues = new Set();
@@ -2424,6 +2573,8 @@
     game.player = createInitialPlayer();
     game.level = LEVEL_CONFIG.number;
     game.sentinels = [];
+    game.blockers = createMovingBlockers(1);
+    game.rotators = createRotatingBarriers(1);
     game.score = 0;
     game.timeRemaining = LEVEL_CONFIG.timeLimit;
     game.artifacts = createInitialArtifacts();
@@ -2855,6 +3006,32 @@
         }
       }
 
+      // Moving stone blockers
+      if (game.blockers) {
+        for (let i = 0; i < game.blockers.length; i++) {
+          const b = game.blockers[i];
+          if (resolveCircleRect(p, r, b.x, b.y, b.w, b.h)) {
+            contacts.add("blocker");
+          }
+        }
+      }
+
+      // Rotating stone barriers (oriented capsules)
+      if (game.rotators) {
+        for (let i = 0; i < game.rotators.length; i++) {
+          const rot = game.rotators[i];
+          const ux = Math.cos(rot.angle);
+          const uy = Math.sin(rot.angle);
+          const ax = rot.x - ux * rot.halfLen;
+          const ay = rot.y - uy * rot.halfLen;
+          const bx = rot.x + ux * rot.halfLen;
+          const by = rot.y + uy * rot.halfLen;
+          if (resolveCircleCapsule(p, r, ax, ay, bx, by, rot.thickness)) {
+            contacts.add("rotator");
+          }
+        }
+      }
+
       // Clamp to single-screen canvas boundaries (stops cleanly at south doorway edge)
       if (p.x < r) {
         p.x = r;
@@ -3012,6 +3189,7 @@
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
+    updateMovingMechanisms(dt);
     resolveRuinCollisions(p);
     updateLevel2Obstacles(p, dt);
     updateRoutePuzzle(p, dt);
@@ -4186,6 +4364,7 @@
     renderRoutePuzzle();
     renderExitGate();
     renderAncientGates();
+    renderMovingMechanisms();
     renderClues();
     renderArtifacts();
 
