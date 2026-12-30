@@ -462,6 +462,8 @@
     gates: createInitialGates(),
     nearbyGateId: null,
     routePuzzle: createInitialRoutePuzzle(),
+    hiddenPathActive: false,
+    secretPassageOpen: false,
     discoveredClues: new Set(),
     nearbyClueId: null,
     activeClueId: null,
@@ -2588,7 +2590,10 @@
     game.artifacts = createInitialArtifacts();
     game.gates = createInitialGates();
     game.routePuzzle = createInitialRoutePuzzle();
+    game.hiddenPathActive = false;
+    game.secretPassageOpen = false;
     game.nearbyGateId = null;
+    game.selectedArtifactId = null;
     game.selectedArtifactId = null;
     game.discoveredClues = new Set();
     game.nearbyClueId = null;
@@ -3152,6 +3157,33 @@
       if (dx * dx + dy * dy <= pickupSq) {
         art.collected = true;
         game.selectedArtifactId = art.id;
+        // Special artifact effects: activate mechanisms, reveal hidden pathways, unlock secret passage
+        if (art.id === "relic_shrine" && !game.hiddenPathActive) {
+      game.hiddenPathActive = true;
+      if (game.rotators) {
+        game.rotators.forEach((rot) => {
+          rot.speed *= 0.6;
+        });
+      }
+      game.floatingPopups.push({
+        x: RUIN.plaza.x,
+        y: 162,
+        text: "Echo Astrolabe: Mechanisms slowed & hidden path revealed!",
+        color: [192, 132, 252],
+        life: 0,
+        maxLife: 2.2,
+      });
+    } else if (art.id === "relic_vault" && !game.secretPassageOpen) {
+      game.secretPassageOpen = true;
+      game.floatingPopups.push({
+        x: art.x,
+        y: art.y - 26,
+        text: "Vault Signet: Secret passage illuminated!",
+        color: [251, 191, 36],
+        life: 0,
+        maxLife: 2.2,
+      });
+    }
         const pts = art.points || LEVEL_CONFIG.scorePerArtifact;
         game.score += pts;
         spawnPickupBurst(art.x, art.y, art.color);
@@ -4411,6 +4443,40 @@
     ctx.restore();
   }
 
+  function renderSecretPathways() {
+    const t = game.ambientTime;
+    const pulse = 0.65 + Math.sin(t * 2.5) * 0.35;
+
+    // Revealed glowing hidden pathway connecting the northern wing chambers (Echo Astrolabe)
+    if (game.hiddenPathActive) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(192, 132, 252, ${0.42 + 0.25 * pulse})`;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(150, 210);
+      ctx.lineTo(480, 168);
+      ctx.lineTo(806, 214);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Illuminated secret passage leading directly from the vault trail to the Exit Gate (Vault Signet)
+    if (game.secretPassageOpen) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(251, 191, 36, ${0.48 + 0.28 * pulse})`;
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(682, 468);
+      ctx.quadraticCurveTo(640, 260, 480, 104);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+  }
+
   function render() {
     // Blit pre-rendered ancient ruin architecture & stone textures
     ctx.drawImage(ruinCanvas, 0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
@@ -4420,6 +4486,7 @@
     renderBrazierLightPools();
     renderLevel2Environment();
     renderExplorerLanternGlow();
+    renderSecretPathways();
     renderRoutePuzzle();
     renderExitGate();
     renderAncientGates();
