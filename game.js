@@ -7,10 +7,11 @@
     HEIGHT: 540,
     MAX_DT: 0.05, // Clamp delta time (seconds) to avoid big simulation jumps
     FIXED_STEP: 1 / 60,
-    GRID_SIZE: 48,
-    PLAYER_RADIUS: 16,
-    PLAYER_SPEED: 240,
+    PLAYER_RADIUS: 14,
+    PLAYER_SPEED: 230,
     PLAYER_ACCEL: 14,
+    DUST_COUNT: 48,
+    EMBER_COUNT: 18,
   });
 
   const GAME_STATES = Object.freeze({
@@ -19,10 +20,146 @@
     PAUSED: "paused",
   });
 
+  // Centralized ancient ruin layout (reusable for future collisions & discovery triggers)
+  const RUIN = Object.freeze({
+    plaza: { x: 480, y: 278, outerRadius: 100, innerRadius: 56 },
+    hiddenChambers: [
+      {
+        id: "nw_sanctum",
+        x: 34,
+        y: 34,
+        w: 196,
+        h: 162,
+        seal: { x: 112, y: 108, r: 34 },
+        door: { x: 148, y: 204, w: 62, h: 18 },
+        color: [64, 224, 208],
+      },
+      {
+        id: "ne_reliquary",
+        x: 730,
+        y: 34,
+        w: 196,
+        h: 170,
+        seal: { x: 842, y: 106, r: 32 },
+        door: { x: 806, y: 210, w: 58, h: 18 },
+        color: [94, 234, 212],
+      },
+      {
+        id: "sw_alcove",
+        x: 34,
+        y: 374,
+        w: 174,
+        h: 132,
+        seal: { x: 110, y: 440, r: 26 },
+        door: { x: 214, y: 440, w: 18, h: 50 },
+        color: [103, 232, 249],
+      },
+    ],
+    // Sealed mysterious rune door carved into the SE wall
+    sealedVault: { x: 764, y: 426, w: 96, h: 80, seamX: 812, seamY: 466 },
+    // Ancient carved monolith altar on the northern sanctuary wall
+    monolith: { x: 480, y: 66, w: 86, h: 42 },
+    // Perimeter and mysterious interior walls (x, y, w, h, height, hasRunes)
+    walls: [
+      // Outer perimeter walls
+      { x: 0, y: 0, w: 960, h: 34, height: 22, runes: true },
+      { x: 0, y: 34, w: 34, h: 506, height: 20, runes: false },
+      { x: 926, y: 34, w: 34, h: 506, height: 20, runes: false },
+      { x: 0, y: 506, w: 406, h: 34, height: 20, runes: false },
+      { x: 554, y: 506, w: 406, h: 34, height: 20, runes: false },
+
+      // NW Hidden Chamber walls (leaving concealed breach at x: 118..180)
+      { x: 230, y: 34, w: 28, h: 162, height: 22, runes: true },
+      { x: 34, y: 196, w: 84, h: 24, height: 20, runes: true },
+      { x: 180, y: 196, w: 78, h: 24, height: 20, runes: false },
+
+      // NE Hidden Chamber walls (leaving narrow cracked archway at x: 778..834)
+      { x: 702, y: 34, w: 28, h: 170, height: 22, runes: true },
+      { x: 702, y: 204, w: 76, h: 24, height: 20, runes: false },
+      { x: 834, y: 204, w: 92, h: 24, height: 20, runes: true },
+
+      // SW Hidden Alcove walls (leaving shadowed fissure at y: 416..466)
+      { x: 34, y: 350, w: 198, h: 24, height: 20, runes: true },
+      { x: 208, y: 374, w: 24, h: 42, height: 20, runes: false },
+      { x: 208, y: 466, w: 24, h: 40, height: 20, runes: false },
+
+      // Ruined sanctuary interior flank walls framing the central plaza
+      { x: 312, y: 132, w: 92, h: 22, height: 16, runes: true },
+      { x: 556, y: 132, w: 92, h: 22, height: 16, runes: true },
+      { x: 312, y: 398, w: 66, h: 22, height: 14, runes: false },
+      { x: 582, y: 398, w: 66, h: 22, height: 14, runes: false },
+
+      // SE Mysterious Vault partition
+      { x: 734, y: 402, w: 156, h: 24, height: 22, runes: true },
+      { x: 734, y: 426, w: 26, h: 80, height: 20, runes: false },
+      { x: 864, y: 426, w: 26, h: 80, height: 20, runes: false },
+    ],
+    // Broken pillars: (x, y, radius, height, brokenStyle, fallenDrumAngle?)
+    pillars: [
+      // South entrance avenue colonnade
+      { x: 394, y: 472, r: 17, h: 36, seed: 11, fallen: { dx: -30, dy: -8, len: 28, ang: -0.42 } },
+      { x: 566, y: 472, r: 17, h: 22, seed: 12, fallen: { dx: 26, dy: -16, len: 30, ang: 0.58 } },
+      { x: 396, y: 394, r: 15, h: 18, seed: 13 },
+      { x: 564, y: 394, r: 15, h: 30, seed: 14, fallen: { dx: 30, dy: 14, len: 22, ang: -0.3 } },
+
+      // Central sanctuary plaza ring pillars
+      { x: 368, y: 222, r: 16, h: 40, seed: 21 },
+      { x: 592, y: 222, r: 16, h: 16, seed: 22, fallen: { dx: 32, dy: -10, len: 32, ang: 0.25 } },
+      { x: 368, y: 334, r: 16, h: 20, seed: 23, fallen: { dx: -28, dy: 18, len: 26, ang: 0.72 } },
+      { x: 592, y: 334, r: 16, h: 34, seed: 24 },
+
+      // North monolith shrine guardian pillars
+      { x: 416, y: 128, r: 15, h: 34, seed: 31 },
+      { x: 544, y: 128, r: 15, h: 24, seed: 32, fallen: { dx: 28, dy: 12, len: 24, ang: -0.55 } },
+
+      // Hidden chamber threshold markers
+      { x: 96, y: 244, r: 13, h: 22, seed: 41 },
+      { x: 204, y: 244, r: 13, h: 12, seed: 42, fallen: { dx: 22, dy: 16, len: 20, ang: 0.4 } },
+      { x: 754, y: 252, r: 13, h: 14, seed: 43, fallen: { dx: -24, dy: 14, len: 22, ang: -0.38 } },
+      { x: 858, y: 252, r: 13, h: 28, seed: 44 },
+
+      // Outer wing ruins
+      { x: 292, y: 324, r: 14, h: 14, seed: 51 },
+      { x: 668, y: 324, r: 14, h: 26, seed: 52, fallen: { dx: 26, dy: 10, len: 24, ang: 0.18 } },
+      { x: 710, y: 454, r: 13, h: 20, seed: 53 },
+    ],
+    // Warm flickering stone braziers
+    braziers: [
+      { x: 424, y: 486, phase: 0.2 },
+      { x: 536, y: 486, phase: 2.1 },
+      { x: 410, y: 204, phase: 1.4 },
+      { x: 550, y: 204, phase: 3.7 },
+      { x: 410, y: 350, phase: 4.5 },
+      { x: 550, y: 350, phase: 5.8 },
+    ],
+    // Diagonal volumetric moonlight beams entering from ceiling fractures
+    lightShafts: [
+      { x: 245, y: 0, width: 118, alpha: 0.055, skew: 195 },
+      { x: 450, y: 0, width: 152, alpha: 0.075, skew: 215 },
+      { x: 668, y: 0, width: 96, alpha: 0.045, skew: 185 },
+    ],
+  });
+
+  // Deterministic PRNG (Mulberry32) so stone textures stay consistent every frame
+  function createRng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
   // DOM references
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
   const stage = document.getElementById("canvasStage");
+
+  // Offscreen static cache for the ancient ruin environment
+  const ruinCanvas = document.createElement("canvas");
+  const ruinCtx = ruinCanvas.getContext("2d");
 
   const ui = {
     stateBadge: document.getElementById("stateBadge"),
@@ -42,11 +179,18 @@
     pointer: { x: CONFIG.WIDTH / 2, y: CONFIG.HEIGHT / 2, down: false, active: false },
   };
 
+  // Atmospheric particle pools
+  const atmosphere = {
+    dust: createDustMotes(),
+    embers: createEmbers(),
+  };
+
   // Core game state
   const game = {
     state: GAME_STATES.MENU,
     debug: false,
     elapsedTime: 0,
+    ambientTime: 0,
     accumulator: 0,
     lastFrameTime: 0,
     rafId: null,
@@ -59,8 +203,8 @@
 
   function createInitialPlayer() {
     return {
-      x: CONFIG.WIDTH / 2,
-      y: CONFIG.HEIGHT / 2,
+      x: RUIN.plaza.x,
+      y: RUIN.plaza.y,
       vx: 0,
       vy: 0,
       angle: -Math.PI / 2,
@@ -70,10 +214,1019 @@
     };
   }
 
-  // --- Lifecycle & Sizing ---
+  function createDustMotes() {
+    const rng = createRng(90421);
+    const motes = [];
+    for (let i = 0; i < CONFIG.DUST_COUNT; i++) {
+      motes.push({
+        x: rng() * CONFIG.WIDTH,
+        y: rng() * CONFIG.HEIGHT,
+        r: 0.9 + rng() * 1.9,
+        vx: 4 + rng() * 10,
+        vy: 1.5 + rng() * 5,
+        phase: rng() * Math.PI * 2,
+        hue: rng() > 0.7 ? "rgba(153, 246, 228, " : "rgba(226, 232, 240, ",
+        baseAlpha: 0.16 + rng() * 0.28,
+      });
+    }
+    return motes;
+  }
+
+  function createEmbers() {
+    const rng = createRng(44119);
+    const embers = [];
+    for (let i = 0; i < CONFIG.EMBER_COUNT; i++) {
+      const brazier = RUIN.braziers[i % RUIN.braziers.length];
+      embers.push({
+        brazier,
+        life: rng(),
+        speed: 0.35 + rng() * 0.45,
+        driftX: (rng() - 0.5) * 18,
+        size: 1.2 + rng() * 1.4,
+      });
+    }
+    return embers;
+  }
+
+  // =========================================================================
+  // ANCIENT RUIN STATIC RENDERER (CACHED TO OFFSCREEN CANVAS)
+  // =========================================================================
+
+  function buildRuinCache(dpr) {
+    ruinCanvas.width = Math.round(CONFIG.WIDTH * dpr);
+    ruinCanvas.height = Math.round(CONFIG.HEIGHT * dpr);
+    ruinCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const c = ruinCtx;
+    const rng = createRng(20261230);
+
+    drawSunkenFloor(c, rng);
+    drawHiddenChambers(c, rng);
+    drawStonePathways(c, rng);
+    drawCentralPlaza(c, rng);
+    drawWallShadows(c);
+    drawMysteriousWalls(c, rng);
+    drawMonolithShrine(c, rng);
+    drawSealedVaultDoor(c, rng);
+    drawFallenDrumsAndRubble(c, rng);
+    drawBrokenPillars(c);
+    drawBraziersBase(c);
+    drawMossAndVines(c, rng);
+  }
+
+  function drawRoundedRectPath(c, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + rad, y);
+    c.lineTo(x + w - rad, y);
+    c.quadraticCurveTo(x + w, y, x + w, y + rad);
+    c.lineTo(x + w, y + h - rad);
+    c.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    c.lineTo(x + rad, y + h);
+    c.quadraticCurveTo(x, y + h, x, y + h - rad);
+    c.lineTo(x, y + rad);
+    c.quadraticCurveTo(x, y, x + rad, y);
+    c.closePath();
+  }
+
+  function drawSunkenFloor(c, rng) {
+    // Deep moonlit subterranean slate-earth gradient
+    const bg = c.createRadialGradient(480, 260, 40, 480, 270, 610);
+    bg.addColorStop(0, "#1c2630");
+    bg.addColorStop(0.5, "#131c24");
+    bg.addColorStop(1, "#090f15");
+    c.fillStyle = bg;
+    c.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+
+    // Subtle organic earth/moss variation patches
+    for (let i = 0; i < 62; i++) {
+      const px = rng() * CONFIG.WIDTH;
+      const py = rng() * CONFIG.HEIGHT;
+      const rx = 28 + rng() * 78;
+      const ry = 20 + rng() * 54;
+      const isMoss = rng() > 0.56;
+      const g = c.createRadialGradient(px, py, 2, px, py, Math.max(rx, ry));
+      if (isMoss) {
+        g.addColorStop(0, "rgba(42, 68, 53, 0.24)");
+        g.addColorStop(1, "rgba(42, 68, 53, 0)");
+      } else {
+        g.addColorStop(0, "rgba(70, 78, 84, 0.14)");
+        g.addColorStop(1, "rgba(70, 78, 84, 0)");
+      }
+      c.fillStyle = g;
+      c.beginPath();
+      c.ellipse(px, py, rx, ry, rng() * Math.PI, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Faint ancient paving grid buried under dirt & time
+    const tile = 44;
+    c.lineWidth = 1;
+    for (let y = 32; y < CONFIG.HEIGHT - 28; y += tile) {
+      for (let x = 32; x < CONFIG.WIDTH - 28; x += tile) {
+        if (rng() > 0.62) continue;
+        const inset = 2 + rng() * 2;
+        const shade = Math.floor(30 + rng() * 14);
+        c.fillStyle = `rgba(${shade}, ${shade + 8}, ${shade + 13}, ${0.28 + rng() * 0.22})`;
+        drawRoundedRectPath(c, x + inset, y + inset, tile - inset * 2, tile - inset * 2, 3);
+        c.fill();
+        c.strokeStyle = "rgba(8, 12, 18, 0.45)";
+        c.stroke();
+
+        // Occasional hairline crack
+        if (rng() > 0.72) {
+          c.strokeStyle = "rgba(6, 10, 14, 0.5)";
+          c.beginPath();
+          const sx = x + 8 + rng() * 20;
+          const sy = y + 8 + rng() * 20;
+          c.moveTo(sx, sy);
+          c.lineTo(sx + (rng() - 0.5) * 18, sy + (rng() - 0.5) * 18);
+          c.stroke();
+        }
+      }
+    }
+
+    // Fine scattered grit/pebbles across the floor
+    for (let i = 0; i < 240; i++) {
+      const gx = 36 + rng() * (CONFIG.WIDTH - 72);
+      const gy = 36 + rng() * (CONFIG.HEIGHT - 72);
+      const gr = 0.8 + rng() * 2.1;
+      const tone = 56 + Math.floor(rng() * 34);
+      c.fillStyle = `rgba(${tone}, ${tone + 4}, ${tone + 2}, ${0.18 + rng() * 0.22})`;
+      c.beginPath();
+      c.ellipse(gx, gy, gr, gr * (0.65 + rng() * 0.4), rng() * Math.PI, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+
+  function drawHiddenChambers(c, rng) {
+    RUIN.hiddenChambers.forEach((ch) => {
+      // Sunken dark mystique chamber floor
+      const fg = c.createRadialGradient(
+        ch.seal.x,
+        ch.seal.y,
+        6,
+        ch.x + ch.w / 2,
+        ch.y + ch.h / 2,
+        Math.max(ch.w, ch.h) * 0.75
+      );
+      fg.addColorStop(0, "rgba(23, 52, 58, 0.92)");
+      fg.addColorStop(0.55, "rgba(11, 24, 30, 0.95)");
+      fg.addColorStop(1, "rgba(6, 11, 16, 0.98)");
+      c.fillStyle = fg;
+      c.fillRect(ch.x, ch.y, ch.w, ch.h);
+
+      // Ornate sunken diamond-cut stone tiles inside hidden chambers
+      c.save();
+      c.beginPath();
+      c.rect(ch.x, ch.y, ch.w, ch.h);
+      c.clip();
+
+      const step = 28;
+      c.strokeStyle = "rgba(94, 234, 212, 0.08)";
+      c.lineWidth = 1;
+      for (let y = ch.y; y < ch.y + ch.h + step; y += step) {
+        for (let x = ch.x; x < ch.x + ch.w + step; x += step) {
+          c.strokeRect(x, y, step, step);
+        }
+      }
+
+      // Carved arcane circle seal engraved on the floor
+      c.translate(ch.seal.x, ch.seal.y);
+      c.strokeStyle = `rgba(${ch.color[0]}, ${ch.color[1]}, ${ch.color[2]}, 0.34)`;
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(0, 0, ch.seal.r, 0, Math.PI * 2);
+      c.stroke();
+
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.arc(0, 0, ch.seal.r * 0.72, 0, Math.PI * 2);
+      c.stroke();
+
+      // Inscribed ancient star polygon
+      const pts = 6;
+      c.beginPath();
+      for (let i = 0; i < pts; i++) {
+        const a = (i * Math.PI * 2) / pts - Math.PI / 2;
+        const nextA = ((i + 2) * Math.PI * 2) / pts - Math.PI / 2;
+        c.moveTo(Math.cos(a) * ch.seal.r * 0.7, Math.sin(a) * ch.seal.r * 0.7);
+        c.lineTo(Math.cos(nextA) * ch.seal.r * 0.7, Math.sin(nextA) * ch.seal.r * 0.7);
+      }
+      c.stroke();
+
+      // Central relic plinth stone
+      c.fillStyle = "#26363c";
+      c.strokeStyle = "#4b6970";
+      c.lineWidth = 1.5;
+      drawRoundedRectPath(c, -10, -10, 20, 20, 3);
+      c.fill();
+      c.stroke();
+
+      // Tiny glimmering artifact gem / rune crystal
+      c.fillStyle = `rgb(${ch.color[0]}, ${ch.color[1]}, ${ch.color[2]})`;
+      c.beginPath();
+      c.moveTo(0, -6);
+      c.lineTo(4.5, 0);
+      c.lineTo(0, 6);
+      c.lineTo(-4.5, 0);
+      c.closePath();
+      c.fill();
+
+      c.restore();
+
+      // Specific props per chamber for storytelling
+      if (ch.id === "nw_sanctum") {
+        // Scattered ancient scroll cylinders / fallen urn
+        drawAncientChest(c, 58, 60, 30, 18);
+        drawBrokenUrn(c, 188, 70, rng);
+      } else if (ch.id === "ne_reliquary") {
+        // Sunken crypt sarcophagus / stone altar
+        drawStoneAltar(c, 758, 56, 36, 70);
+        drawBrokenUrn(c, 892, 162, rng);
+      } else if (ch.id === "sw_alcove") {
+        drawAncientChest(c, 62, 466, 28, 16);
+        drawBrokenUrn(c, 164, 404, rng);
+      }
+    });
+  }
+
+  function drawAncientChest(c, x, y, w, h) {
+    c.save();
+    c.fillStyle = "rgba(0,0,0,0.45)";
+    c.fillRect(x + 3, y + 4, w, h);
+    c.fillStyle = "#3f3830";
+    c.strokeStyle = "#231e19";
+    c.lineWidth = 1.5;
+    drawRoundedRectPath(c, x, y, w, h, 3);
+    c.fill();
+    c.stroke();
+    // Weathered brass bands
+    c.fillStyle = "#7a6342";
+    c.fillRect(x + 5, y, 3, h);
+    c.fillRect(x + w - 8, y, 3, h);
+    c.fillStyle = "#5eead4";
+    c.fillRect(x + w / 2 - 2, y + h - 5, 4, 3);
+    c.restore();
+  }
+
+  function drawStoneAltar(c, x, y, w, h) {
+    c.save();
+    c.fillStyle = "rgba(0,0,0,0.5)";
+    c.fillRect(x + 5, y + 6, w, h);
+    c.fillStyle = "#313c40";
+    c.strokeStyle = "#56686e";
+    c.lineWidth = 1.5;
+    drawRoundedRectPath(c, x, y, w, h, 4);
+    c.fill();
+    c.stroke();
+    c.strokeStyle = "rgba(94, 234, 212, 0.28)";
+    c.beginPath();
+    c.moveTo(x + w / 2, y + 10);
+    c.lineTo(x + w / 2, y + h - 10);
+    c.moveTo(x + 10, y + 24);
+    c.lineTo(x + w - 10, y + 24);
+    c.stroke();
+    c.restore();
+  }
+
+  function drawBrokenUrn(c, x, y, rng) {
+    c.save();
+    c.fillStyle = "rgba(0,0,0,0.4)";
+    c.beginPath();
+    c.ellipse(x + 2, y + 3, 8, 6, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#5a4638";
+    c.strokeStyle = "#2b2019";
+    c.lineWidth = 1;
+    c.beginPath();
+    c.arc(x, y, 6.5, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    c.fillStyle = "#1a1410";
+    c.beginPath();
+    c.arc(x - 1, y - 1, 2.8, 0, Math.PI * 2);
+    c.fill();
+    // Shards
+    for (let i = 0; i < 3; i++) {
+      c.fillStyle = "#6b5342";
+      c.beginPath();
+      const sx = x + 7 + rng() * 9;
+      const sy = y + (rng() - 0.5) * 14;
+      c.moveTo(sx, sy);
+      c.lineTo(sx + 4, sy - 2);
+      c.lineTo(sx + 2, sy + 3);
+      c.closePath();
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function drawFlagstoneSlab(c, x, y, w, h, rng, toneOffset = 0) {
+    const jx = (rng() - 0.5) * 2.5;
+    const jy = (rng() - 0.5) * 2.5;
+    const sx = x + jx;
+    const sy = y + jy;
+    const sw = Math.max(8, w - 3);
+    const sh = Math.max(8, h - 3);
+
+    const base = 66 + toneOffset + Math.floor((rng() - 0.5) * 18);
+    const r = base;
+    const g = base + 4 + Math.floor((rng() - 0.5) * 6);
+    const b = base + 3 + Math.floor((rng() - 0.5) * 8);
+
+    // Mortar gap recess
+    c.fillStyle = "rgba(8, 12, 16, 0.72)";
+    drawRoundedRectPath(c, sx - 1, sy - 1, sw + 2, sh + 2, 4);
+    c.fill();
+
+    // Stone face gradient (cool top-left moonlight bevel)
+    const grad = c.createLinearGradient(sx, sy, sx + sw, sy + sh);
+    grad.addColorStop(0, `rgb(${r + 14}, ${g + 15}, ${b + 14})`);
+    grad.addColorStop(0.55, `rgb(${r}, ${g}, ${b})`);
+    grad.addColorStop(1, `rgb(${r - 16}, ${g - 15}, ${b - 13})`);
+    c.fillStyle = grad;
+    drawRoundedRectPath(c, sx, sy, sw, sh, 3.5);
+    c.fill();
+
+    // Subtle crisp top-left edge highlight
+    c.strokeStyle = "rgba(210, 224, 232, 0.14)";
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(sx + 2, sy + sh - 4);
+    c.lineTo(sx + 2, sy + 2);
+    c.lineTo(sx + sw - 4, sy + 2);
+    c.stroke();
+
+    // Occasional fracture line
+    if (rng() > 0.68) {
+      c.strokeStyle = "rgba(15, 20, 25, 0.55)";
+      c.lineWidth = 1;
+      const cx = sx + 4 + rng() * (sw - 8);
+      const cy = sy + 4 + rng() * (sh - 8);
+      c.beginPath();
+      c.moveTo(cx, cy);
+      c.lineTo(cx + (rng() - 0.5) * 14, cy + (rng() - 0.5) * 12);
+      c.lineTo(cx + (rng() - 0.5) * 18, cy + (rng() - 0.5) * 16);
+      c.stroke();
+    }
+
+    // Occasional moss speck in slab corner
+    if (rng() > 0.72) {
+      c.fillStyle = "rgba(56, 92, 66, 0.52)";
+      c.beginPath();
+      c.arc(sx + (rng() > 0.5 ? 2 : sw - 2), sy + (rng() > 0.5 ? 2 : sh - 2), 2.5 + rng() * 3.5, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+
+  function drawPathRect(c, x, y, w, h, slabW, slabH, rng, missChance = 0.08, toneOffset = 0) {
+    // Soft soil shoulder underneath flagstones
+    c.fillStyle = "rgba(38, 44, 42, 0.36)";
+    drawRoundedRectPath(c, x - 10, y - 8, w + 20, h + 16, 14);
+    c.fill();
+
+    let row = 0;
+    for (let py = y; py < y + h - 4; py += slabH) {
+      const offset = row % 2 === 1 ? slabW * 0.42 : 0;
+      const rowH = Math.min(slabH, y + h - py);
+      for (let px = x - offset; px < x + w - 4; px += slabW) {
+        const startX = Math.max(x, px);
+        const endX = Math.min(x + w, px + slabW);
+        const colW = endX - startX;
+        if (colW < 10) continue;
+        if (rng() < missChance) continue;
+        drawFlagstoneSlab(c, startX, py, colW, rowH, rng, toneOffset);
+      }
+      row += 1;
+    }
+  }
+
+  function drawStonePathways(c, rng) {
+    // Grand southern entrance avenue
+    drawPathRect(c, 426, 368, 108, 172, 34, 24, rng, 0.04, 6);
+
+    // Northern shrine processional causeway
+    drawPathRect(c, 444, 96, 72, 86, 32, 22, rng, 0.06, 4);
+
+    // West ruined wing path leading toward NW Hidden Chamber
+    drawPathRect(c, 128, 250, 260, 54, 30, 26, rng, 0.1, -2);
+    drawPathRect(c, 122, 186, 56, 86, 26, 22, rng, 0.08, -6);
+
+    // East ruined wing path leading toward NE Hidden Chamber
+    drawPathRect(c, 572, 250, 262, 54, 30, 26, rng, 0.1, -2);
+    drawPathRect(c, 780, 194, 54, 76, 26, 22, rng, 0.08, -6);
+
+    // Broken stepping-stone trail toward SW Hidden Alcove fissure
+    const swSteps = [
+      { x: 274, y: 306, w: 30, h: 20 },
+      { x: 266, y: 334, w: 28, h: 19 },
+      { x: 262, y: 364, w: 30, h: 20 },
+      { x: 256, y: 394, w: 28, h: 20 },
+      { x: 238, y: 424, w: 32, h: 24 },
+      { x: 202, y: 426, w: 34, h: 26 },
+    ];
+    swSteps.forEach((s) => drawFlagstoneSlab(c, s.x, s.y, s.w, s.h, rng, -8));
+
+    // Broken trail toward the SE Sealed Rune Monolith
+    const seSteps = [
+      { x: 562, y: 346, w: 32, h: 20 },
+      { x: 598, y: 364, w: 30, h: 20 },
+      { x: 638, y: 382, w: 28, h: 20 },
+      { x: 676, y: 406, w: 32, h: 20 },
+      { x: 684, y: 440, w: 30, h: 22 },
+      { x: 706, y: 468, w: 26, h: 20 },
+    ];
+    seSteps.forEach((s) => drawFlagstoneSlab(c, s.x, s.y, s.w, s.h, rng, -6));
+  }
+
+  function drawCentralPlaza(c, rng) {
+    const { x, y, outerRadius, innerRadius } = RUIN.plaza;
+
+    // Grounded outer shadow ring
+    c.save();
+    c.translate(x, y);
+
+    const halo = c.createRadialGradient(0, 0, outerRadius - 8, 0, 0, outerRadius + 18);
+    halo.addColorStop(0, "rgba(8, 12, 16, 0.7)");
+    halo.addColorStop(1, "rgba(8, 12, 16, 0)");
+    c.fillStyle = halo;
+    c.beginPath();
+    c.arc(0, 0, outerRadius + 18, 0, Math.PI * 2);
+    c.fill();
+
+    // Base weathered plaza disc
+    const disc = c.createLinearGradient(-outerRadius, -outerRadius, outerRadius, outerRadius);
+    disc.addColorStop(0, "#505a5d");
+    disc.addColorStop(0.55, "#3f474a");
+    disc.addColorStop(1, "#2a3135");
+    c.fillStyle = disc;
+    c.beginPath();
+    c.arc(0, 0, outerRadius, 0, Math.PI * 2);
+    c.fill();
+
+    // Outer segmented stone curb blocks
+    const outerSegs = 24;
+    for (let i = 0; i < outerSegs; i++) {
+      const a0 = (i * Math.PI * 2) / outerSegs + 0.018;
+      const a1 = ((i + 1) * Math.PI * 2) / outerSegs - 0.018;
+      const shade = 68 + Math.floor((rng() - 0.5) * 16);
+      c.fillStyle = `rgb(${shade}, ${shade + 5}, ${shade + 5})`;
+      c.beginPath();
+      c.arc(0, 0, outerRadius - 2, a0, a1);
+      c.arc(0, 0, outerRadius - 18, a1, a0, true);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = "rgba(10, 14, 18, 0.65)";
+      c.lineWidth = 1.2;
+      c.stroke();
+    }
+
+    // Middle concentric paving ring
+    const midSegs = 16;
+    for (let i = 0; i < midSegs; i++) {
+      const a0 = (i * Math.PI * 2) / midSegs + 0.022;
+      const a1 = ((i + 1) * Math.PI * 2) / midSegs - 0.022;
+      const shade = 58 + Math.floor((rng() - 0.5) * 14);
+      c.fillStyle = `rgb(${shade}, ${shade + 6}, ${shade + 8})`;
+      c.beginPath();
+      c.arc(0, 0, outerRadius - 21, a0, a1);
+      c.arc(0, 0, innerRadius + 2, a1, a0, true);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = "rgba(10, 14, 18, 0.6)";
+      c.lineWidth = 1;
+      c.stroke();
+    }
+
+    // Inner ancient sun-dial medallion
+    const core = c.createRadialGradient(-10, -10, 6, 0, 0, innerRadius);
+    core.addColorStop(0, "#4e5c61");
+    core.addColorStop(0.75, "#364146");
+    core.addColorStop(1, "#262f34");
+    c.fillStyle = core;
+    c.beginPath();
+    c.arc(0, 0, innerRadius, 0, Math.PI * 2);
+    c.fill();
+
+    // Engraved concentric rings & compass rose geometry
+    c.strokeStyle = "rgba(148, 186, 194, 0.25)";
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.arc(0, 0, innerRadius - 6, 0, Math.PI * 2);
+    c.stroke();
+
+    c.strokeStyle = "rgba(94, 234, 212, 0.16)";
+    c.beginPath();
+    c.arc(0, 0, innerRadius * 0.56, 0, Math.PI * 2);
+    c.stroke();
+
+    // 8-point weathered compass star
+    c.fillStyle = "rgba(25, 36, 42, 0.55)";
+    c.strokeStyle = "rgba(148, 186, 194, 0.22)";
+    c.lineWidth = 1;
+    c.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const r = i % 2 === 0 ? innerRadius - 10 : innerRadius * 0.34;
+      const a = (i * Math.PI) / 8 - Math.PI / 2;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    // Ancient cracks radiating through the plaza
+    c.strokeStyle = "rgba(8, 12, 16, 0.62)";
+    c.lineWidth = 1.3;
+    for (let i = 0; i < 6; i++) {
+      const a = rng() * Math.PI * 2;
+      const rStart = 12 + rng() * 28;
+      const rEnd = outerRadius - 4 - rng() * 20;
+      c.beginPath();
+      c.moveTo(Math.cos(a) * rStart, Math.sin(a) * rStart);
+      const midR = (rStart + rEnd) * 0.5;
+      c.lineTo(Math.cos(a + 0.08) * midR, Math.sin(a + 0.08) * midR);
+      c.lineTo(Math.cos(a - 0.04) * rEnd, Math.sin(a - 0.04) * rEnd);
+      c.stroke();
+    }
+
+    c.restore();
+  }
+
+  function drawWallShadows(c) {
+    c.save();
+    c.fillStyle = "rgba(4, 7, 11, 0.5)";
+    RUIN.walls.forEach((w) => {
+      c.fillRect(w.x + 8, w.y + 12, w.w, w.h + 4);
+    });
+    c.restore();
+  }
+
+  function drawMysteriousWalls(c, rng) {
+    RUIN.walls.forEach((w) => {
+      const faceH = Math.min(18, Math.max(10, Math.round(w.h * 0.62)));
+      const capH = w.h - faceH;
+
+      // Vertical southern weathered masonry face
+      const faceGrad = c.createLinearGradient(w.x, w.y + capH, w.x, w.y + w.h);
+      faceGrad.addColorStop(0, "#3b4347");
+      faceGrad.addColorStop(0.5, "#2b3236");
+      faceGrad.addColorStop(1, "#181f24");
+      c.fillStyle = faceGrad;
+      c.fillRect(w.x, w.y + capH, w.w, faceH);
+
+      // Horizontal mortar lines & carved vertical ashlar joints on wall face
+      c.strokeStyle = "rgba(7, 10, 14, 0.62)";
+      c.lineWidth = 1;
+      const midY = w.y + capH + faceH * 0.52;
+      c.beginPath();
+      c.moveTo(w.x, midY);
+      c.lineTo(w.x + w.w, midY);
+      for (let x = w.x + 22; x < w.x + w.w - 6; x += 26 + Math.floor(rng() * 14)) {
+        c.moveTo(x, w.y + capH);
+        c.lineTo(x, midY);
+        const shift = x + 13;
+        if (shift < w.x + w.w - 4) {
+          c.moveTo(shift, midY);
+          c.lineTo(shift, w.y + w.h);
+        }
+      }
+      c.stroke();
+
+      // Elevated top stone cap (cool moonlit bevel)
+      const topGrad = c.createLinearGradient(w.x, w.y, w.x, w.y + capH);
+      topGrad.addColorStop(0, "#667073");
+      topGrad.addColorStop(0.45, "#4f585b");
+      topGrad.addColorStop(1, "#394246");
+      c.fillStyle = topGrad;
+      c.fillRect(w.x, w.y, w.w, Math.max(8, capH));
+
+      // Top cap masonry segmentation
+      c.strokeStyle = "rgba(10, 14, 18, 0.5)";
+      c.lineWidth = 1;
+      if (w.w >= w.h) {
+        for (let x = w.x + 30; x < w.x + w.w - 8; x += 32 + Math.floor(rng() * 18)) {
+          c.beginPath();
+          c.moveTo(x, w.y);
+          c.lineTo(x, w.y + Math.max(8, capH));
+          c.stroke();
+        }
+      } else {
+        for (let y = w.y + 30; y < w.y + w.h - 8; y += 32 + Math.floor(rng() * 18)) {
+          c.beginPath();
+          c.moveTo(w.x, y);
+          c.lineTo(w.x + w.w, y);
+          c.stroke();
+        }
+      }
+
+      // Crisp upper-edge moonlight rim highlight
+      c.strokeStyle = "rgba(214, 228, 236, 0.22)";
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.moveTo(w.x, w.y + 0.8);
+      c.lineTo(w.x + w.w, w.y + 0.8);
+      c.stroke();
+
+      // Carved mysterious wall edge runes
+      if (w.runes && w.w >= 64) {
+        c.strokeStyle = "rgba(94, 234, 212, 0.26)";
+        c.lineWidth = 1.1;
+        const count = Math.max(1, Math.floor((w.w - 30) / 36));
+        const startX = w.x + (w.w - (count - 1) * 32) / 2;
+        const ry = w.y + capH + faceH * 0.52;
+        for (let i = 0; i < count; i++) {
+          const rx = startX + i * 32;
+          drawMiniGlyph(c, rx, ry, 4.5, (i + Math.round(w.x)) % 4);
+        }
+      }
+
+      // Dark bottom trim grounding the wall onto the floor
+      c.strokeStyle = "rgba(4, 7, 10, 0.8)";
+      c.lineWidth = 1.5;
+      c.strokeRect(w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1);
+    });
+  }
+
+  function drawMiniGlyph(c, x, y, s, variant) {
+    c.beginPath();
+    if (variant === 0) {
+      c.moveTo(x, y - s);
+      c.lineTo(x + s * 0.7, y);
+      c.lineTo(x, y + s);
+      c.lineTo(x - s * 0.7, y);
+      c.closePath();
+    } else if (variant === 1) {
+      c.moveTo(x - s * 0.6, y - s);
+      c.lineTo(x + s * 0.6, y - s);
+      c.moveTo(x, y - s);
+      c.lineTo(x, y + s);
+      c.moveTo(x - s * 0.6, y + s * 0.3);
+      c.lineTo(x + s * 0.6, y + s * 0.3);
+    } else if (variant === 2) {
+      c.moveTo(x - s * 0.6, y + s);
+      c.lineTo(x, y - s);
+      c.lineTo(x + s * 0.6, y + s);
+      c.moveTo(x - s * 0.4, y + s * 0.2);
+      c.lineTo(x + s * 0.4, y + s * 0.2);
+    } else {
+      c.moveTo(x - s * 0.6, y - s);
+      c.lineTo(x + s * 0.6, y + s);
+      c.moveTo(x + s * 0.6, y - s);
+      c.lineTo(x - s * 0.6, y + s);
+    }
+    c.stroke();
+  }
+
+  function drawMonolithShrine(c, rng) {
+    const m = RUIN.monolith;
+    const x = m.x - m.w / 2;
+    const y = m.y - m.h / 2;
+
+    // Stepped stone dais
+    c.fillStyle = "rgba(0,0,0,0.5)";
+    drawRoundedRectPath(c, x - 12, y + 8, m.w + 28, m.h + 24, 6);
+    c.fill();
+
+    c.fillStyle = "#3a4448";
+    c.strokeStyle = "#1a2226";
+    c.lineWidth = 1.5;
+    drawRoundedRectPath(c, x - 10, y + 6, m.w + 20, m.h + 16, 4);
+    c.fill();
+    c.stroke();
+
+    // Monolith standing stone
+    const mg = c.createLinearGradient(x, y - 16, x + m.w, y + m.h);
+    mg.addColorStop(0, "#5e6b6f");
+    mg.addColorStop(0.5, "#3b474c");
+    mg.addColorStop(1, "#222b30");
+    c.fillStyle = mg;
+    drawRoundedRectPath(c, x, y - 10, m.w, m.h + 14, 8);
+    c.fill();
+    c.strokeStyle = "rgba(210, 228, 236, 0.28)";
+    c.lineWidth = 1.4;
+    c.stroke();
+
+    // Recessed glowing glyph panel (static base)
+    c.fillStyle = "#122126";
+    drawRoundedRectPath(c, m.x - 24, m.y - 18, 48, 26, 4);
+    c.fill();
+    c.strokeStyle = "rgba(94, 234, 212, 0.45)";
+    c.lineWidth = 1.3;
+    drawMiniGlyph(c, m.x, m.y - 5, 7, 2);
+    drawMiniGlyph(c, m.x - 14, m.y - 5, 4.5, 0);
+    drawMiniGlyph(c, m.x + 14, m.y - 5, 4.5, 0);
+
+    // Small rubble chips beside the monolith
+    for (let i = 0; i < 6; i++) {
+      c.fillStyle = "#4d5659";
+      c.beginPath();
+      c.arc(x - 12 + rng() * (m.w + 24), y + m.h + 16 + rng() * 10, 2 + rng() * 2.5, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+
+  function drawSealedVaultDoor(c) {
+    const v = RUIN.sealedVault;
+    c.save();
+    // Recessed shadow jamb framing the sealed stone double door
+    c.fillStyle = "#10171c";
+    c.fillRect(v.x - 4, v.y, v.w + 8, v.h);
+
+    // Twin heavy stone sealed doors with weathered seam
+    const half = v.w / 2;
+    const dg = c.createLinearGradient(v.x, v.y, v.x, v.y + v.h);
+    dg.addColorStop(0, "#3f4b50");
+    dg.addColorStop(0.6, "#2c363b");
+    dg.addColorStop(1, "#1c2428");
+    c.fillStyle = dg;
+    c.fillRect(v.x, v.y + 3, half - 1, v.h - 3);
+    c.fillRect(v.x + half + 1, v.y + 3, half - 1, v.h - 3);
+
+    // Carved stone panel insets on each door leaf
+    c.strokeStyle = "rgba(10, 14, 18, 0.55)";
+    c.lineWidth = 1.2;
+    c.strokeRect(v.x + 8, v.y + 14, half - 16, v.h - 28);
+    c.strokeRect(v.x + half + 8, v.y + 14, half - 16, v.h - 28);
+
+    // Recessed arcane lock ring spanning the seam
+    c.strokeStyle = "rgba(94, 234, 212, 0.42)";
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(v.seamX, v.seamY, 15, 0, Math.PI * 2);
+    c.stroke();
+
+    // Seam glow base
+    c.strokeStyle = "rgba(56, 189, 248, 0.48)";
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(v.seamX, v.y + 4);
+    c.lineTo(v.seamX, v.y + v.h);
+    c.stroke();
+    c.restore();
+  }
+
+  function drawFallenDrumsAndRubble(c, rng) {
+    RUIN.pillars.forEach((p) => {
+      if (p.fallen) {
+        const fx = p.x + p.fallen.dx;
+        const fy = p.y + p.fallen.dy;
+        const len = p.fallen.len;
+        const rad = p.r * 0.78;
+
+        c.save();
+        c.translate(fx, fy);
+        c.rotate(p.fallen.ang);
+
+        // Ground shadow
+        c.fillStyle = "rgba(5, 8, 12, 0.48)";
+        drawRoundedRectPath(c, -len / 2 + 4, -rad + 6, len, rad * 2, rad * 0.4);
+        c.fill();
+
+        // Cylindrical drum body
+        const body = c.createLinearGradient(0, -rad, 0, rad);
+        body.addColorStop(0, "#717b7d");
+        body.addColorStop(0.45, "#4c5558");
+        body.addColorStop(1, "#272f33");
+        c.fillStyle = body;
+        drawRoundedRectPath(c, -len / 2, -rad, len, rad * 2, 4);
+        c.fill();
+
+        // Fluting lines along the fallen cylinder
+        c.strokeStyle = "rgba(18, 24, 28, 0.42)";
+        c.lineWidth = 1;
+        for (let k = -0.6; k <= 0.6; k += 0.3) {
+          c.beginPath();
+          c.moveTo(-len / 2 + 3, rad * k);
+          c.lineTo(len / 2 - 3, rad * k);
+          c.stroke();
+        }
+
+        // Exposed broken end cap
+        c.fillStyle = "#5c6668";
+        c.strokeStyle = "#22292d";
+        c.lineWidth = 1;
+        c.beginPath();
+        c.ellipse(len / 2, 0, rad * 0.42, rad, 0, 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+
+        c.restore();
+      }
+
+      // Scattered stone rubble around every broken pillar
+      for (let i = 0; i < 6; i++) {
+        const a = rng() * Math.PI * 2;
+        const d = p.r + 6 + rng() * 20;
+        const rx = p.x + Math.cos(a) * d;
+        const ry = p.y + Math.sin(a) * d;
+        const rr = 2 + rng() * 4.5;
+        const shade = 58 + Math.floor(rng() * 30);
+        c.fillStyle = "rgba(5, 8, 12, 0.4)";
+        c.beginPath();
+        c.ellipse(rx + 2, ry + 2.5, rr, rr * 0.7, a, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 3})`;
+        c.beginPath();
+        c.ellipse(rx, ry, rr, rr * 0.72, a, 0, Math.PI * 2);
+        c.fill();
+      }
+    });
+  }
+
+  function drawBrokenPillars(c) {
+    // Sort back-to-front by Y so tall pillars overlap naturally
+    const sorted = [...RUIN.pillars].sort((a, b) => a.y - b.y);
+    sorted.forEach((p) => {
+      const rng = createRng(p.seed * 997);
+      const lift = p.h * 0.55;
+      const topY = p.y - lift;
+
+      // Cast pillar shadow stretching south-east
+      c.save();
+      c.fillStyle = "rgba(4, 7, 11, 0.46)";
+      c.beginPath();
+      c.moveTo(p.x - p.r * 0.6, p.y + p.r * 0.6);
+      c.lineTo(p.x + p.r * 0.9, p.y - p.r * 0.5);
+      c.lineTo(p.x + p.r * 0.9 + p.h * 0.95, p.y - p.r * 0.5 + p.h * 0.55);
+      c.lineTo(p.x - p.r * 0.2 + p.h * 0.95, p.y + p.r * 0.8 + p.h * 0.55);
+      c.closePath();
+      c.fill();
+
+      // Square weathered plinth base
+      const plinth = p.r * 2.25;
+      c.fillStyle = "#2b3337";
+      c.strokeStyle = "#141a1e";
+      c.lineWidth = 1.5;
+      drawRoundedRectPath(c, p.x - plinth / 2, p.y - plinth / 2 + 2, plinth, plinth, 4);
+      c.fill();
+      c.stroke();
+
+      // Inner bevel of plinth
+      c.fillStyle = "#485155";
+      drawRoundedRectPath(c, p.x - plinth / 2 + 3, p.y - plinth / 2 + 2, plinth - 6, plinth - 7, 3);
+      c.fill();
+
+      // Fluted column shaft (2.5D upright cylinder)
+      const shaftGrad = c.createLinearGradient(p.x - p.r, 0, p.x + p.r, 0);
+      shaftGrad.addColorStop(0, "#758082");
+      shaftGrad.addColorStop(0.32, "#596366");
+      shaftGrad.addColorStop(0.75, "#333c40");
+      shaftGrad.addColorStop(1, "#1e2529");
+      c.fillStyle = shaftGrad;
+      c.beginPath();
+      c.moveTo(p.x - p.r, p.y);
+      c.lineTo(p.x - p.r, topY);
+      c.lineTo(p.x + p.r, topY);
+      c.lineTo(p.x + p.r, p.y);
+      c.ellipse(p.x, p.y, p.r, p.r * 0.72, 0, 0, Math.PI, false);
+      c.closePath();
+      c.fill();
+
+      // Vertical flutes for carved stone authenticity
+      c.strokeStyle = "rgba(18, 24, 28, 0.42)";
+      c.lineWidth = 1;
+      for (let i = -3; i <= 3; i++) {
+        const fx = p.x + (i / 4) * p.r;
+        const bottomOffset = Math.sqrt(Math.max(0, 1 - (i / 4) ** 2)) * p.r * 0.72;
+        c.beginPath();
+        c.moveTo(fx, topY + 2);
+        c.lineTo(fx, p.y + bottomOffset - 1);
+        c.stroke();
+      }
+
+      // Jagged broken top fracture crown
+      const topGrad = c.createRadialGradient(p.x - 4, topY - 4, 2, p.x, topY, p.r + 3);
+      topGrad.addColorStop(0, "#8f9a99");
+      topGrad.addColorStop(0.65, "#606a6c");
+      topGrad.addColorStop(1, "#3f484b");
+      c.fillStyle = topGrad;
+      c.strokeStyle = "rgba(220, 232, 238, 0.25)";
+      c.lineWidth = 1.2;
+      c.beginPath();
+      const segs = 12;
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const chip = 0.78 + rng() * 0.24;
+        const px = p.x + Math.cos(a) * p.r * chip;
+        const py = topY + Math.sin(a) * p.r * 0.7 * chip + (rng() - 0.5) * 3.2;
+        if (i === 0) c.moveTo(px, py);
+        else c.lineTo(px, py);
+      }
+      c.closePath();
+      c.fill();
+      c.stroke();
+
+      // Inner fracture crack across broken top
+      c.strokeStyle = "rgba(20, 26, 30, 0.55)";
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(p.x - p.r * 0.5, topY + 2);
+      c.lineTo(p.x + rng() * 4 - 2, topY - 1);
+      c.lineTo(p.x + p.r * 0.45, topY - 4);
+      c.stroke();
+
+      c.restore();
+    });
+  }
+
+  function drawBraziersBase(c) {
+    RUIN.braziers.forEach((b) => {
+      c.save();
+      c.fillStyle = "rgba(0,0,0,0.52)";
+      c.beginPath();
+      c.ellipse(b.x + 2, b.y + 4, 13, 10, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Heavy iron tripod ring & bowl
+      c.fillStyle = "#2b2f33";
+      c.strokeStyle = "#111518";
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(b.x, b.y, 10.5, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+
+      // Rim highlight
+      c.strokeStyle = "#5a5047";
+      c.lineWidth = 1.4;
+      c.beginPath();
+      c.arc(b.x, b.y, 8, 0, Math.PI * 2);
+      c.stroke();
+
+      // Glowing ember coals bed
+      c.fillStyle = "#7c2d12";
+      c.beginPath();
+      c.arc(b.x, b.y, 6.2, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    });
+  }
+
+  function drawMossAndVines(c, rng) {
+    // Organic moss tufts clinging to wall bases and cool shadowy corners
+    const clusters = [
+      { x: 46, y: 222, r: 16 },
+      { x: 252, y: 170, r: 14 },
+      { x: 280, y: 38, r: 18 },
+      { x: 356, y: 152, r: 15 },
+      { x: 604, y: 152, r: 14 },
+      { x: 704, y: 214, r: 16 },
+      { x: 912, y: 230, r: 15 },
+      { x: 56, y: 348, r: 16 },
+      { x: 196, y: 348, r: 13 },
+      { x: 320, y: 416, r: 14 },
+      { x: 636, y: 418, r: 15 },
+      { x: 904, y: 492, r: 18 },
+      { x: 48, y: 492, r: 16 },
+      { x: 424, y: 510, r: 11 },
+      { x: 536, y: 510, r: 12 },
+    ];
+
+    clusters.forEach((cl) => {
+      for (let i = 0; i < 6; i++) {
+        const mx = cl.x + (rng() - 0.5) * cl.r * 1.4;
+        const my = cl.y + (rng() - 0.5) * cl.r * 1.1;
+        const mr = 4 + rng() * (cl.r * 0.42);
+        const shade = 48 + Math.floor(rng() * 28);
+        c.fillStyle = `rgba(${Math.floor(shade * 0.55)}, ${shade + 22}, ${Math.floor(shade * 0.68)}, ${0.42 + rng() * 0.25})`;
+        c.beginPath();
+        c.arc(mx, my, mr, 0, Math.PI * 2);
+        c.fill();
+      }
+    });
+
+    // Hanging creeping ivy tendrils spilling from northern/perimeter walls
+    c.strokeStyle = "rgba(52, 92, 62, 0.72)";
+    c.lineWidth = 1.6;
+    const vineXs = [78, 166, 294, 384, 594, 678, 792, 886];
+    vineXs.forEach((vx) => {
+      const len = 16 + rng() * 28;
+      c.beginPath();
+      c.moveTo(vx, 10);
+      c.quadraticCurveTo(vx + (rng() - 0.5) * 14, 10 + len * 0.5, vx + (rng() - 0.5) * 10, 10 + len);
+      c.stroke();
+
+      for (let j = 0; j < 4; j++) {
+        const t = (j + 1) / 4;
+        const lx = vx + (rng() - 0.5) * 8;
+        const ly = 12 + len * t;
+        c.fillStyle = j % 2 === 0 ? "rgba(63, 112, 73, 0.75)" : "rgba(42, 78, 52, 0.72)";
+        c.beginPath();
+        c.ellipse(lx, ly, 3.6, 2.2, rng() * Math.PI, 0, Math.PI * 2);
+        c.fill();
+      }
+    });
+  }
+
+  // =========================================================================
+  // LIFECYCLE & SIZING
+  // =========================================================================
 
   function resize() {
-    // Fit the 16:9 stage cleanly inside the viewport without scrolling
     const parent = stage.parentElement;
     const style = getComputedStyle(parent);
     const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
@@ -94,13 +1247,14 @@
     stage.style.width = `${Math.floor(displayW)}px`;
     stage.style.height = `${Math.floor(displayH)}px`;
 
-    // Scale internal canvas backing store for sharp HiDPI rendering
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     game.dpr = dpr;
     canvas.width = Math.round(CONFIG.WIDTH * dpr);
     canvas.height = Math.round(CONFIG.HEIGHT * dpr);
-
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Rebuild cached ancient ruin artwork at crisp HiDPI resolution
+    buildRuinCache(dpr);
   }
 
   function setState(nextState) {
@@ -117,7 +1271,6 @@
     ui.stateBadge.textContent = nextState.toUpperCase();
 
     if (isPlaying) {
-      // Clear residual timing so resuming doesn't jump
       game.lastFrameTime = performance.now();
       game.accumulator = 0;
     }
@@ -168,7 +1321,6 @@
     if (input.keys.has("ArrowUp") || input.keys.has("KeyW")) y -= 1;
     if (input.keys.has("ArrowDown") || input.keys.has("KeyS")) y += 1;
 
-    // Normalize diagonal movement so speed is consistent in all directions
     if (x !== 0 && y !== 0) {
       const inv = 1 / Math.SQRT2;
       x *= inv;
@@ -245,6 +1397,22 @@
 
   // --- Simulation Update ---
 
+  function updateAtmosphere(dt) {
+    game.ambientTime += dt;
+
+    atmosphere.dust.forEach((m) => {
+      m.x += (m.vx + Math.sin(game.ambientTime * 0.7 + m.phase) * 4) * dt;
+      m.y += (m.vy + Math.cos(game.ambientTime * 0.5 + m.phase) * 2.5) * dt;
+      if (m.x > CONFIG.WIDTH + 10) m.x = -10;
+      if (m.y > CONFIG.HEIGHT + 10) m.y = -10;
+    });
+
+    atmosphere.embers.forEach((em) => {
+      em.life += em.speed * dt;
+      if (em.life >= 1) em.life -= 1;
+    });
+  }
+
   function update(dt) {
     game.elapsedTime += dt;
 
@@ -253,7 +1421,6 @@
     const targetVx = axis.x * p.speed;
     const targetVy = axis.y * p.speed;
 
-    // Smooth exponential velocity damping/acceleration
     const blend = 1 - Math.exp(-CONFIG.PLAYER_ACCEL * dt);
     p.vx += (targetVx - p.vx) * blend;
     p.vy += (targetVy - p.vy) * blend;
@@ -261,8 +1428,7 @@
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
-    // Clamp player within the single-screen world bounds
-    const margin = p.radius + 8;
+    const margin = p.radius + 36;
     p.x = Math.max(margin, Math.min(CONFIG.WIDTH - margin, p.x));
     p.y = Math.max(margin, Math.min(CONFIG.HEIGHT - margin, p.y));
 
@@ -276,75 +1442,221 @@
 
   // --- Rendering ---
 
-  function renderBackground() {
-    const grad = ctx.createRadialGradient(
-      CONFIG.WIDTH * 0.5,
-      CONFIG.HEIGHT * 0.45,
-      40,
+  function renderChamberAtmosphere() {
+    const t = game.ambientTime;
+
+    // Breathing cyan-jade arcane light in each hidden chamber & doorway mist
+    RUIN.hiddenChambers.forEach((ch, idx) => {
+      const pulse = 0.72 + Math.sin(t * 1.45 + idx * 1.9) * 0.28;
+      const [r, g, b] = ch.color;
+
+      const glow = ctx.createRadialGradient(
+        ch.seal.x,
+        ch.seal.y,
+        4,
+        ch.seal.x,
+        ch.seal.y,
+        ch.seal.r * 2.5
+      );
+      glow.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${0.24 * pulse})`);
+      glow.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${0.08 * pulse})`);
+      glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(ch.seal.x, ch.seal.y, ch.seal.r * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle drifting mist leaking from hidden chamber thresholds
+      const drift = Math.sin(t * 0.7 + idx * 2.4) * 8;
+      const mist = ctx.createRadialGradient(
+        ch.door.x + drift,
+        ch.door.y,
+        4,
+        ch.door.x + drift,
+        ch.door.y,
+        52
+      );
+      mist.addColorStop(0, `rgba(148, 226, 222, ${0.11 * pulse})`);
+      mist.addColorStop(1, "rgba(148, 226, 222, 0)");
+      ctx.fillStyle = mist;
+      ctx.beginPath();
+      ctx.ellipse(ch.door.x + drift, ch.door.y, 52, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Subtle pulsing rune aura on northern monolith shrine
+    const mPulse = 0.65 + Math.sin(t * 1.8) * 0.35;
+    const mGlow = ctx.createRadialGradient(
+      RUIN.monolith.x,
+      RUIN.monolith.y - 4,
+      4,
+      RUIN.monolith.x,
+      RUIN.monolith.y - 4,
+      62
+    );
+    mGlow.addColorStop(0, `rgba(94, 234, 212, ${0.22 * mPulse})`);
+    mGlow.addColorStop(1, "rgba(94, 234, 212, 0)");
+    ctx.fillStyle = mGlow;
+    ctx.beginPath();
+    ctx.arc(RUIN.monolith.x, RUIN.monolith.y - 4, 62, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Faint seam glow pulsing on SE sealed vault
+    const v = RUIN.sealedVault;
+    const vPulse = 0.6 + Math.sin(t * 1.15 + 1.2) * 0.4;
+    const vGlow = ctx.createRadialGradient(v.seamX, v.seamY, 2, v.seamX, v.seamY, 44);
+    vGlow.addColorStop(0, `rgba(56, 189, 248, ${0.2 * vPulse})`);
+    vGlow.addColorStop(1, "rgba(56, 189, 248, 0)");
+    ctx.fillStyle = vGlow;
+    ctx.beginPath();
+    ctx.arc(v.seamX, v.seamY, 44, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function renderBrazierLightPools() {
+    const t = game.ambientTime;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+
+    RUIN.braziers.forEach((b) => {
+      const flicker =
+        0.84 +
+        Math.sin(t * 7.8 + b.phase) * 0.08 +
+        Math.sin(t * 13.4 + b.phase * 2.1) * 0.06;
+      const radius = 84 * flicker;
+
+      const glow = ctx.createRadialGradient(b.x, b.y, 2, b.x, b.y, radius);
+      glow.addColorStop(0, `rgba(251, 146, 60, ${0.26 * flicker})`);
+      glow.addColorStop(0.42, `rgba(217, 119, 6, ${0.1 * flicker})`);
+      glow.addColorStop(1, "rgba(217, 119, 6, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    ctx.restore();
+  }
+
+  function renderBrazierFlames() {
+    const t = game.ambientTime;
+    RUIN.braziers.forEach((b) => {
+      const sway = Math.sin(t * 10 + b.phase) * 1.8;
+      const tall = 1 + Math.sin(t * 14 + b.phase * 1.7) * 0.22;
+
+      // Outer amber flame tongue
+      ctx.fillStyle = "rgba(249, 115, 22, 0.9)";
+      ctx.beginPath();
+      ctx.moveTo(b.x - 5.5, b.y + 1);
+      ctx.quadraticCurveTo(b.x - 4, b.y - 7 * tall, b.x + sway, b.y - 12 * tall);
+      ctx.quadraticCurveTo(b.x + 4, b.y - 7 * tall, b.x + 5.5, b.y + 1);
+      ctx.closePath();
+      ctx.fill();
+
+      // Hot pale-gold core
+      ctx.fillStyle = "rgba(254, 243, 199, 0.95)";
+      ctx.beginPath();
+      ctx.arc(b.x + sway * 0.3, b.y - 1.5, 3.2 * tall, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Rising embers from braziers
+    atmosphere.embers.forEach((em) => {
+      const alpha = (1 - em.life) * 0.85;
+      const ex = em.brazier.x + em.driftX * em.life + Math.sin(em.life * 8 + em.brazier.phase) * 3;
+      const ey = em.brazier.y - 4 - em.life * 34;
+      ctx.fillStyle = `rgba(253, 186, 116, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(ex, ey, em.size * (1 - em.life * 0.5), 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function renderMoonlightShaftsAndDust() {
+    const t = game.ambientTime;
+
+    // Soft angled shafts of dusty moonlight from ceiling breaches
+    ctx.save();
+    RUIN.lightShafts.forEach((s, idx) => {
+      const breath = s.alpha * (0.86 + Math.sin(t * 0.45 + idx * 1.4) * 0.14);
+      const grad = ctx.createLinearGradient(s.x, 0, s.x + s.skew * 0.65, CONFIG.HEIGHT * 0.85);
+      grad.addColorStop(0, `rgba(186, 224, 245, ${breath * 1.25})`);
+      grad.addColorStop(0.55, `rgba(148, 198, 224, ${breath * 0.55})`);
+      grad.addColorStop(1, "rgba(148, 198, 224, 0)");
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(s.x, 0);
+      ctx.lineTo(s.x + s.width, 0);
+      ctx.lineTo(s.x + s.width + s.skew, CONFIG.HEIGHT);
+      ctx.lineTo(s.x + s.skew - 24, CONFIG.HEIGHT);
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // Floating dust motes / luminous sanctuary spores
+    atmosphere.dust.forEach((m) => {
+      const twinkle = 0.65 + Math.sin(t * 1.9 + m.phase) * 0.35;
+      ctx.fillStyle = `${m.hue}${m.baseAlpha * twinkle})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Atmospheric twilight vignette framing the single-screen ruin
+    const vig = ctx.createRadialGradient(
       CONFIG.WIDTH * 0.5,
       CONFIG.HEIGHT * 0.5,
-      CONFIG.WIDTH * 0.65
+      CONFIG.HEIGHT * 0.36,
+      CONFIG.WIDTH * 0.5,
+      CONFIG.HEIGHT * 0.5,
+      CONFIG.WIDTH * 0.64
     );
-    grad.addColorStop(0, "#162436");
-    grad.addColorStop(1, "#0d1520");
-    ctx.fillStyle = grad;
+    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vig.addColorStop(1, "rgba(4, 7, 11, 0.54)");
+    ctx.fillStyle = vig;
     ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
-
-    // Subtle reference grid for spatial orientation
-    const step = CONFIG.GRID_SIZE;
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-
-    for (let x = step; x < CONFIG.WIDTH; x += step) {
-      ctx.moveTo(x + 0.5, 0);
-      ctx.lineTo(x + 0.5, CONFIG.HEIGHT);
-    }
-    for (let y = step; y < CONFIG.HEIGHT; y += step) {
-      ctx.moveTo(0, y + 0.5);
-      ctx.lineTo(CONFIG.WIDTH, y + 0.5);
-    }
-    ctx.stroke();
-
-    // Inner playable boundary frame
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(8, 8, CONFIG.WIDTH - 16, CONFIG.HEIGHT - 16);
   }
 
   function renderPlayer() {
     const p = game.player;
-    const haloRadius = p.radius + 10 + Math.sin(p.pulse) * 3;
+    const haloRadius = p.radius + 10 + Math.sin(p.pulse) * 2.5;
 
-    // Soft ambient halo
-    const glow = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, haloRadius * 1.6);
-    glow.addColorStop(0, "rgba(56, 189, 248, 0.34)");
+    // Grounded shadow beneath explorer
+    ctx.fillStyle = "rgba(4, 7, 11, 0.5)";
+    ctx.beginPath();
+    ctx.ellipse(p.x + 2, p.y + 6, p.radius * 0.95, p.radius * 0.65, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft ambient cyan lantern halo
+    const glow = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, haloRadius * 1.8);
+    glow.addColorStop(0, "rgba(56, 189, 248, 0.36)");
     glow.addColorStop(1, "rgba(56, 189, 248, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, haloRadius * 1.6, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, haloRadius * 1.8, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(p.angle);
 
-    // Explorer marker triangle inside a crisp circle body
     ctx.fillStyle = "#0ea5e9";
-    ctx.strokeStyle = "#e0f2fe";
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "#f0f9ff";
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Heading indicator chevron
-    ctx.fillStyle = "#f8fafc";
+    // Heading chevron
+    ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.moveTo(p.radius * 0.58, 0);
-    ctx.lineTo(-p.radius * 0.3, -p.radius * 0.42);
-    ctx.lineTo(-p.radius * 0.1, 0);
-    ctx.lineTo(-p.radius * 0.3, p.radius * 0.42);
+    ctx.moveTo(p.radius * 0.6, 0);
+    ctx.lineTo(-p.radius * 0.3, -p.radius * 0.44);
+    ctx.lineTo(-p.radius * 0.08, 0);
+    ctx.lineTo(-p.radius * 0.3, p.radius * 0.44);
     ctx.closePath();
     ctx.fill();
 
@@ -362,18 +1674,19 @@
       `Player: (${p.x.toFixed(1)}, ${p.y.toFixed(1)})`,
       `Vel: (${p.vx.toFixed(1)}, ${p.vy.toFixed(1)})`,
       `Pointer: (${input.pointer.x.toFixed(0)}, ${input.pointer.y.toFixed(0)})`,
+      `Chambers: ${RUIN.hiddenChambers.length} + sealed vault`,
     ];
 
     ctx.save();
     ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
     const lineHeight = 18;
-    const boxWidth = 248;
+    const boxWidth = 264;
     const boxHeight = lines.length * lineHeight + 16;
     const x = 14;
     const y = CONFIG.HEIGHT - boxHeight - 14;
 
-    ctx.fillStyle = "rgba(7, 11, 17, 0.78)";
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+    ctx.fillStyle = "rgba(7, 11, 17, 0.8)";
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.38)";
     ctx.lineWidth = 1;
     ctx.fillRect(x, y, boxWidth, boxHeight);
     ctx.strokeRect(x + 0.5, y + 0.5, boxWidth - 1, boxHeight - 1);
@@ -386,8 +1699,20 @@
   }
 
   function render() {
-    renderBackground();
+    // Blit pre-rendered ancient ruin architecture & stone textures
+    ctx.drawImage(ruinCanvas, 0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+
+    // Live environmental illumination underneath player
+    renderChamberAtmosphere();
+    renderBrazierLightPools();
+
+    // Active explorer entity
     renderPlayer();
+
+    // Foreground fire cores, moonlight shafts, floating motes, vignette
+    renderBrazierFlames();
+    renderMoonlightShaftsAndDust();
+
     renderDebugOverlay();
   }
 
@@ -398,7 +1723,6 @@
     game.lastFrameTime = now;
     const dt = Math.min(Math.max(rawDt, 0), CONFIG.MAX_DT);
 
-    // Smooth FPS readout update
     game.fpsTimer += dt;
     game.frameCount += 1;
     if (game.fpsTimer >= 0.25) {
@@ -408,6 +1732,11 @@
       if (game.debug) {
         ui.fpsReadout.textContent = `${Math.round(game.fps)} FPS`;
       }
+    }
+
+    // Keep subtle atmosphere breathing even on the title menu
+    if (game.state !== GAME_STATES.PAUSED) {
+      updateAtmosphere(dt);
     }
 
     if (game.state === GAME_STATES.PLAYING) {

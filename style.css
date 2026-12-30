@@ -1,14 +1,14 @@
 :root {
-  --bg-page: #0b1017;
-  --bg-stage: #111924;
-  --surface: rgba(17, 25, 36, 0.84);
-  --surface-border: rgba(148, 163, 184, 0.24);
-  --text-primary: #e6edf5;
-  --text-muted: #94a3b8;
+  --bg-page: #080d12;
+  --bg-stage: #0d141b;
+  --surface: rgba(14, 21, 28, 0.86);
+  --surface-border: rgba(148, 163, 184, 0.22);
+  --text-primary: #e8eef4;
+  --text-muted: #98a6b5;
   --accent: #38bdf8;
   --accent-hover: #7dd3fc;
   --accent-text: #06131f;
-  --shadow-stage: 0 24px 64px rgba(0, 0, 0, 0.55);
+  --shadow-stage: 0 26px 70px rgba(0, 0, 0, 0.68);
   --radius-md: 12px;
   --radius-sm: 8px;
 }
@@ -26,7 +26,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 35%, #162231 0%, var(--bg-page) 72%);
+  background: radial-gradient(circle at 50% 35%, #162229 0%, #0d141b 45%, var(--bg-page) 82%);
   color: var(--text-primary);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
