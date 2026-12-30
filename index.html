@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Explorer — HTML5 Canvas Game</title>
+  <title>Lost Explorer — Ancient Ruins Adventure</title>
   <link rel="stylesheet" href="style.css" />
   <script src="game.js" defer></script>
 </head>
@@ -67,6 +67,9 @@
           </div>
 
           <span class="hud-item" id="fpsReadout" hidden>60 FPS</span>
+          <button type="button" class="hud-btn" id="muteBtn" aria-pressed="false" title="Toggle sound & music (M)">
+            Sound
+          </button>
           <button type="button" class="hud-btn" id="inventoryBtn" aria-pressed="false" aria-controls="inventoryPanel" title="Open inventory (I)">
             Inventory
           </button>
@@ -82,7 +85,7 @@
       <!-- Start / Menu Overlay -->
       <section class="overlay" id="menuOverlay" role="dialog" aria-modal="false" aria-labelledby="menuTitle">
         <div class="overlay-card">
-          <h1 class="overlay-title" id="menuTitle">EXPLORER</h1>
+          <h1 class="overlay-title" id="menuTitle">LOST EXPLORER</h1>
           <p class="overlay-subtitle">Level 1: Sunken Sanctum · No time limit — explore at your own pace</p>
           <ul class="tutorial-list" aria-label="Level 1 tutorial instructions">
             <li><strong>Move:</strong> Use <kbd>WASD</kbd> or <kbd>Arrow Keys</kbd> to explore the ruins.</li>

@@ -387,6 +387,7 @@
     fpsReadout: document.getElementById("fpsReadout"),
     pauseBtn: document.getElementById("pauseBtn"),
     debugBtn: document.getElementById("debugBtn"),
+    muteBtn: document.getElementById("muteBtn"),
     inventoryBtn: document.getElementById("inventoryBtn"),
     inventoryPanel: document.getElementById("inventoryPanel"),
     inventoryCount: document.getElementById("inventoryCount"),
@@ -887,6 +888,7 @@
     }
 
     gate.unlocked = true;
+    playSfx("unlock");
     game.nearbyGateId = null;
     game.score += gate.points;
     spawnPickupBurst(cx, cy, gate.color);
@@ -2216,6 +2218,10 @@
     ui.pauseBtn.hidden = isMenu || isEnd;
     ui.pauseBtn.textContent = isPaused ? "Resume" : "Pause";
 
+    if (isEnd && nextState === GAME_STATES.COMPLETE) {
+      playSfx("victory");
+    }
+
     if (isEnd) {
       const collected = game.artifacts.filter((a) => a.collected).length;
       const pct = getExplorationPercent();
@@ -2290,7 +2296,97 @@
     syncHud();
   }
 
+  // Procedural Web Audio API sound effects & ambient background music
+  const audio = {
+    ctx: null,
+    muted: false,
+    musicTimer: null,
+    droneGain: null,
+    noteStep: 0,
+  };
+
+  function ensureAudio() {
+    if (audio.muted) return null;
+    if (!audio.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      audio.ctx = new AudioCtx();
+    }
+    if (audio.ctx.state === "suspended") {
+      audio.ctx.resume().catch(() => {});
+    }
+    return audio.ctx;
+  }
+
+  function playTone(freq, duration, type = "sine", gainVal = 0.08, delay = 0) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime + delay;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(gainVal, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(g);
+    g.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  function playSfx(kind) {
+    if (audio.muted) return;
+    if (kind === "pickup") {
+      playTone(523.25, 0.16, "triangle", 0.08, 0);
+      playTone(659.25, 0.2, "triangle", 0.075, 0.07);
+      playTone(783.99, 0.28, "sine", 0.06, 0.14);
+    } else if (kind === "clue") {
+      playTone(329.63, 0.28, "sine", 0.065, 0);
+      playTone(493.88, 0.36, "triangle", 0.055, 0.08);
+    } else if (kind === "unlock") {
+      playTone(196.0, 0.24, "sawtooth", 0.045, 0);
+      playTone(293.66, 0.3, "triangle", 0.06, 0.1);
+      playTone(440.0, 0.38, "sine", 0.065, 0.2);
+    } else if (kind === "hit") {
+      playTone(120, 0.18, "sawtooth", 0.065, 0);
+      playTone(84, 0.22, "triangle", 0.06, 0.05);
+    } else if (kind === "victory") {
+      playTone(392.0, 0.22, "triangle", 0.08, 0);
+      playTone(523.25, 0.22, "triangle", 0.08, 0.12);
+      playTone(659.25, 0.26, "triangle", 0.08, 0.24);
+      playTone(783.99, 0.45, "sine", 0.09, 0.36);
+    }
+  }
+
+  function startAmbientMusic() {
+    if (audio.musicTimer || audio.muted) return;
+    const ac = ensureAudio();
+    if (!ac) return;
+    const notes = [196.0, 220.0, 261.63, 293.66, 329.63, 392.0];
+    audio.musicTimer = window.setInterval(() => {
+      if (audio.muted || game.state !== GAME_STATES.PLAYING) return;
+      const freq = notes[audio.noteStep % notes.length];
+      audio.noteStep += 1 + (game.level === 2 ? 1 : 0);
+      playTone(freq, 1.35, "sine", 0.02, 0);
+    }, 1500);
+  }
+
+  function toggleMute() {
+    audio.muted = !audio.muted;
+    if (ui.muteBtn) {
+      ui.muteBtn.setAttribute("aria-pressed", String(audio.muted));
+      ui.muteBtn.textContent = audio.muted ? "Muted" : "Sound";
+    }
+    if (!audio.muted) {
+      ensureAudio();
+      startAmbientMusic();
+    }
+  }
+
   function startGame() {
+    ensureAudio();
+    startAmbientMusic();
     if (game.state === GAME_STATES.MENU) {
       resetWorld();
       setState(GAME_STATES.PLAYING);
@@ -2421,6 +2517,7 @@
         p.vx = (dx / len) * 230;
         p.vy = (dy / len) * 230;
         game.score = Math.max(0, game.score - 30);
+        playSfx("hit");
         spawnPickupBurst(st.x, st.y, [248, 113, 113]);
         game.floatingPopups.push({
           x: p.x,
@@ -2709,6 +2806,7 @@
         p.vx = (dx / len) * 260;
         p.vy = (dy / len) * 260;
         game.score = Math.max(0, game.score - 25);
+        playSfx("hit");
         spawnPickupBurst(s.x, s.y, [249, 115, 22]);
         game.floatingPopups.push({
           x: p.x,
@@ -2854,6 +2952,7 @@
 
     if (isNew) {
       game.discoveredClues.add(clue.id);
+      playSfx("clue");
       game.score += LEVEL_CONFIG.scorePerClue;
       spawnPickupBurst(clue.x, clue.y, [251, 191, 36]);
       bumpHudPill(ui.cluesPill);
@@ -2994,6 +3093,11 @@
       if ((code === "KeyI" || code === "Tab") && game.state !== GAME_STATES.MENU) {
         event.preventDefault();
         toggleInventory();
+        return;
+      }
+
+      if (code === "KeyM") {
+        toggleMute();
         return;
       }
 
@@ -3364,6 +3468,7 @@
       const dy = p.y - art.y;
       if (dx * dx + dy * dy <= pickupSq) {
         art.collected = true;
+        playSfx("pickup");
         game.selectedArtifactId = art.id;
         // Special artifact effects: activate mechanisms, reveal hidden pathways, unlock secret passage
         if (art.id === "relic_shrine" && !game.hiddenPathActive) {
@@ -4844,6 +4949,12 @@
       }
     });
     ui.debugBtn.addEventListener("click", toggleDebug);
+    if (ui.muteBtn) {
+      ui.muteBtn.addEventListener("click", () => {
+        toggleMute();
+        canvas.focus();
+      });
+    }
   }
 
   function init() {
