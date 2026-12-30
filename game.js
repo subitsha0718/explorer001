@@ -473,8 +473,93 @@
     player: createInitialPlayer(),
   };
 
+  // Level 1 Exit Gate positioned before the Northern Monolith Shrine
+  const EXIT_GATE = Object.freeze({
+    x: 480,
+    y: 104,
+    radius: 24,
+  });
+
   // Route Discovery pathway puzzle: step on the 4 plaza rune stones in clue order
   const ROUTE_SEQUENCE = Object.freeze(["west", "north", "east", "south"]);
+
+  function updateExitGate(p) {
+    if (game.state !== GAME_STATES.PLAYING) return;
+    const dx = p.x - EXIT_GATE.x;
+    const dy = p.y - EXIT_GATE.y;
+    if (dx * dx + dy * dy <= (EXIT_GATE.radius + 6) * (EXIT_GATE.radius + 6)) {
+      if (game.routePuzzle && game.routePuzzle.solved) {
+        game.score += 500;
+        spawnPickupBurst(EXIT_GATE.x, EXIT_GATE.y, [251, 191, 36]);
+        clearMovementInput();
+        setState(GAME_STATES.COMPLETE);
+      }
+    }
+  }
+
+  function renderExitGate() {
+    const t = game.ambientTime;
+    const isOpen = Boolean(game.routePuzzle && game.routePuzzle.solved);
+    const pulse = 0.72 + Math.sin(t * (isOpen ? 3.8 : 1.6)) * 0.28;
+
+    ctx.save();
+    ctx.translate(EXIT_GATE.x, EXIT_GATE.y);
+
+    // Outer ambient glow
+    const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, EXIT_GATE.radius * 1.9);
+    if (isOpen) {
+      glow.addColorStop(0, `rgba(251, 191, 36, ${0.58 * pulse})`);
+      glow.addColorStop(0.5, `rgba(94, 234, 212, ${0.28 * pulse})`);
+      glow.addColorStop(1, "rgba(94, 234, 212, 0)");
+    } else {
+      glow.addColorStop(0, `rgba(148, 163, 184, ${0.18 * pulse})`);
+      glow.addColorStop(1, "rgba(148, 163, 184, 0)");
+    }
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, EXIT_GATE.radius * 1.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Portal ring
+    ctx.strokeStyle = isOpen ? "#fde047" : "rgba(148, 163, 184, 0.45)";
+    ctx.lineWidth = isOpen ? 2.4 : 1.5;
+    ctx.setLineDash(isOpen ? [] : [5, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, EXIT_GATE.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Swirling inner ring when unlocked by solving the plaza route
+    if (isOpen) {
+      ctx.save();
+      ctx.rotate(t * 1.4);
+      ctx.strokeStyle = "#5eead4";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, EXIT_GATE.radius * 0.65, 0, Math.PI * 1.45);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Floating status label
+    const label = isOpen ? "EXIT OPEN — STEP IN" : "EXIT SEALED (SOLVE ROUTE)";
+    ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+    const textW = ctx.measureText(label).width;
+    const py = -EXIT_GATE.radius - 14 + Math.sin(t * 3.2) * 1.5;
+    ctx.fillStyle = "rgba(8, 13, 19, 0.88)";
+    ctx.strokeStyle = isOpen ? "rgba(251, 191, 36, 0.9)" : "rgba(148, 163, 184, 0.45)";
+    ctx.lineWidth = 1.1;
+    drawRoundedRectPath(ctx, -textW / 2 - 7, py - 9, textW + 14, 18, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isOpen ? "#fef08a" : "#cbd5e1";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, 0, py + 0.5);
+
+    ctx.restore();
+  }
 
   function createInitialRoutePuzzle() {
     return {
@@ -2756,6 +2841,7 @@
 
     resolveRuinCollisions(p);
     updateRoutePuzzle(p, dt);
+    updateExitGate(p);
     updateExplorationAndArtifacts(p);
 
     // Update artifact pickup burst particles
@@ -3923,6 +4009,7 @@
     renderBrazierLightPools();
     renderExplorerLanternGlow();
     renderRoutePuzzle();
+    renderExitGate();
     renderAncientGates();
     renderClues();
     renderArtifacts();
