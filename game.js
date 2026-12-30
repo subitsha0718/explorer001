@@ -402,6 +402,7 @@
     startBtn: document.getElementById("startBtn"),
     resumeBtn: document.getElementById("resumeBtn"),
     resetBtn: document.getElementById("resetBtn"),
+    nextLevelBtn: document.getElementById("nextLevelBtn"),
     playAgainBtn: document.getElementById("playAgainBtn"),
   };
 
@@ -1020,18 +1021,18 @@
       gem.dataset.collected = String(Boolean(game.artifacts[idx] && game.artifacts[idx].collected));
     });
 
-    if (LEVEL_CONFIG.timeLimit === null) {
-      ui.timeValue.textContent = "∞";
+    ui.timeValue.textContent =
+      game.level === 1 && LEVEL_CONFIG.timeLimit === null
+        ? "∞"
+        : formatTime(game.timeRemaining);
+    if (game.level === 1 && LEVEL_CONFIG.timeLimit === null) {
       ui.timerPill.dataset.urgency = "normal";
+    } else if (game.timeRemaining <= 10) {
+      ui.timerPill.dataset.urgency = "critical";
+    } else if (game.timeRemaining <= 30) {
+      ui.timerPill.dataset.urgency = "warning";
     } else {
-      ui.timeValue.textContent = formatTime(game.timeRemaining);
-      if (game.timeRemaining <= 10) {
-        ui.timerPill.dataset.urgency = "critical";
-      } else if (game.timeRemaining <= 30) {
-        ui.timerPill.dataset.urgency = "warning";
-      } else {
-        ui.timerPill.dataset.urgency = "normal";
-      }
+      ui.timerPill.dataset.urgency = "normal";
     }
 
     let statusText = game.currentZoneLabel;
@@ -2197,17 +2198,26 @@
     if (isEnd) {
       const collected = game.artifacts.filter((a) => a.collected).length;
       const pct = getExplorationPercent();
-      ui.endTitle.textContent = nextState === GAME_STATES.COMPLETE ? "ARTIFACTS RECOVERED" : "TIME UP";
+      const levelName = game.level === 2 ? "Obsidian Temple" : LEVEL_CONFIG.name;
+      ui.endTitle.textContent =
+        nextState === GAME_STATES.COMPLETE
+          ? game.level === 1
+            ? "LEVEL 1 COMPLETE"
+            : "TEMPLE CONQUERED"
+          : "TIME UP";
       ui.endSubtitle.textContent =
         nextState === GAME_STATES.COMPLETE
-          ? LEVEL_CONFIG.timeLimit === null
-            ? `${LEVEL_CONFIG.name} cleared in ${formatTime(game.elapsedTime)}.`
-            : `${LEVEL_CONFIG.name} cleared with ${formatTime(game.timeRemaining)} remaining.`
-          : "The ancient ruin seals itself once more.";
+          ? game.level === 1
+            ? `${levelName} cleared in ${formatTime(game.elapsedTime)}. Ready for the Obsidian Temple?`
+            : `${levelName} cleared with ${formatTime(game.timeRemaining)} remaining.`
+          : "The ancient temple seals itself once more.";
       ui.endScore.textContent = String(game.score).padStart(4, "0");
       ui.endArtifacts.textContent = `${collected}/${game.artifacts.length}`;
       ui.endClues.textContent = `${game.discoveredClues.size}/${CLUES.length}`;
       ui.endExplored.textContent = `${pct}%`;
+      if (ui.nextLevelBtn) {
+        ui.nextLevelBtn.hidden = !(nextState === GAME_STATES.COMPLETE && game.level === 1);
+      }
     }
 
     if (!isPlaying) {
@@ -2256,11 +2266,164 @@
     }
   }
 
+  // Level 2: Obsidian Temple — narrow pathways, extra inner baffles & sweeping sentinels
+  const LEVEL2_WALLS = Object.freeze([
+    { x: 266, y: 174, w: 22, h: 112, height: 22 },
+    { x: 672, y: 254, w: 22, h: 112, height: 22 },
+    { x: 374, y: 66, w: 22, h: 66, height: 20 },
+    { x: 564, y: 66, w: 22, h: 66, height: 20 },
+    { x: 288, y: 244, w: 58, h: 20, height: 18 },
+    { x: 614, y: 276, w: 58, h: 20, height: 18 },
+    { x: 344, y: 440, w: 22, h: 66, height: 20 },
+    { x: 594, y: 440, w: 22, h: 66, height: 20 },
+  ]);
+
+  function createLevel2Sentinels() {
+    return [
+      { id: "sentinel_n", x: 340, y: 172, minX: 292, maxX: 668, vx: 115, r: 11, cooldown: 0 },
+      { id: "sentinel_s", x: 620, y: 382, minX: 292, maxX: 668, vx: -125, r: 11, cooldown: 0 },
+    ];
+  }
+
+  function startLevel2() {
+    clearMovementInput();
+    closeCluePanel();
+    setInventoryOpen(false);
+    game.level = 2;
+    game.tutorialDismissed = true;
+    game.player = createInitialPlayer();
+    game.timeRemaining = 180; // 3:00 challenge timer in Obsidian Temple
+    game.artifacts = createInitialArtifacts();
+    game.gates = createInitialGates();
+    game.routePuzzle = createInitialRoutePuzzle();
+    game.sentinels = createLevel2Sentinels();
+    game.nearbyGateId = null;
+    game.selectedArtifactId = null;
+    game.discoveredClues = new Set();
+    game.nearbyClueId = null;
+    game.visitedZones = new Set(["entrance"]);
+    game.currentZoneLabel = "OBSIDIAN GATE";
+    game.pickupBursts = [];
+    game.floatingPopups = [];
+    game.elapsedTime = 0;
+    game.accumulator = 0;
+    game.hudSyncTimer = 0;
+    setState(GAME_STATES.PLAYING);
+    game.floatingPopups.push({
+      x: CONFIG.WIDTH / 2,
+      y: CONFIG.HEIGHT - 96,
+      text: "Level 2: Obsidian Temple — Narrow paths & Sentinels!",
+      color: [251, 146, 60],
+      life: 0,
+      maxLife: 2.2,
+    });
+    canvas.focus();
+  }
+
+  function updateLevel2Obstacles(p, dt) {
+    if (game.level !== 2 || !game.sentinels) return;
+    for (let i = 0; i < game.sentinels.length; i++) {
+      const s = game.sentinels[i];
+      s.x += s.vx * dt;
+      if (s.x < s.minX) {
+        s.x = s.minX;
+        s.vx = Math.abs(s.vx);
+      } else if (s.x > s.maxX) {
+        s.x = s.maxX;
+        s.vx = -Math.abs(s.vx);
+      }
+      if (s.cooldown > 0) s.cooldown = Math.max(0, s.cooldown - dt);
+
+      const dx = p.x - s.x;
+      const dy = p.y - s.y;
+      const hitDist = s.r + CONFIG.PLAYER_COLLIDER_RADIUS + 2;
+      if (s.cooldown === 0 && dx * dx + dy * dy <= hitDist * hitDist) {
+        s.cooldown = 0.85;
+        const len = Math.max(1, Math.hypot(dx, dy));
+        p.vx = (dx / len) * 260;
+        p.vy = (dy / len) * 260;
+        game.score = Math.max(0, game.score - 25);
+        spawnPickupBurst(s.x, s.y, [249, 115, 22]);
+        game.floatingPopups.push({
+          x: p.x,
+          y: p.y - 20,
+          text: "Sentinel hit! -25",
+          color: [251, 113, 133],
+          life: 0,
+          maxLife: 1.0,
+        });
+        bumpHudPill(ui.scoreValue.parentElement);
+        syncHud();
+      }
+    }
+  }
+
+  function renderLevel2Environment() {
+    if (game.level !== 2) return;
+
+    // Warm obsidian-amber temple atmospheric wash
+    ctx.save();
+    ctx.fillStyle = "rgba(42, 18, 12, 0.24)";
+    ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+
+    // Extra narrow-corridor obsidian walls
+    LEVEL2_WALLS.forEach((w) => {
+      ctx.fillStyle = "rgba(4, 6, 10, 0.52)";
+      ctx.fillRect(w.x + 5, w.y + 7, w.w, w.h);
+
+      const g = ctx.createLinearGradient(w.x, w.y, w.x, w.y + w.h);
+      g.addColorStop(0, "#3b2f35");
+      g.addColorStop(1, "#1a141a");
+      ctx.fillStyle = g;
+      ctx.strokeStyle = "rgba(251, 146, 60, 0.42)";
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(w.x, w.y, w.w, w.h);
+      ctx.strokeRect(w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1);
+    });
+
+    // Sweeping arcane sentinel traps
+    if (game.sentinels) {
+      const t = game.ambientTime;
+      game.sentinels.forEach((s) => {
+        // Patrol track line
+        ctx.strokeStyle = "rgba(249, 115, 22, 0.18)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(s.minX, s.y);
+        ctx.lineTo(s.maxX, s.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing sentinel orb
+        const glow = ctx.createRadialGradient(s.x, s.y, 2, s.x, s.y, s.r * 2.4);
+        glow.addColorStop(0, "rgba(251, 146, 60, 0.72)");
+        glow.addColorStop(0.5, "rgba(220, 38, 38, 0.28)");
+        glow.addColorStop(1, "rgba(220, 38, 38, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#fb923c";
+        ctx.strokeStyle = "#fef3c7";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r * (0.9 + Math.sin(t * 7) * 0.08), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+    }
+
+    ctx.restore();
+  }
+
   function resetWorld() {
     clearMovementInput();
     closeCluePanel();
     game.player = createInitialPlayer();
     game.level = LEVEL_CONFIG.number;
+    game.sentinels = [];
     game.score = 0;
     game.timeRemaining = LEVEL_CONFIG.timeLimit;
     game.artifacts = createInitialArtifacts();
@@ -2682,6 +2845,16 @@
         }
       }
 
+      // Level 2 Obsidian Temple narrow-corridor walls
+      if (game.level === 2) {
+        for (let i = 0; i < LEVEL2_WALLS.length; i++) {
+          const lw = LEVEL2_WALLS[i];
+          if (resolveCircleRect(p, r, lw.x, lw.y, lw.w, lw.h)) {
+            contacts.add("temple_wall");
+          }
+        }
+      }
+
       // Clamp to single-screen canvas boundaries (stops cleanly at south doorway edge)
       if (p.x < r) {
         p.x = r;
@@ -2809,7 +2982,7 @@
     game.elapsedTime += dt;
 
     // Countdown expedition timer only when the level defines a time limit
-    if (LEVEL_CONFIG.timeLimit !== null) {
+    if (game.level === 2 || LEVEL_CONFIG.timeLimit !== null) {
       game.timeRemaining = Math.max(0, game.timeRemaining - dt);
       if (game.timeRemaining <= 0) {
         clearMovementInput();
@@ -2840,6 +3013,7 @@
     p.y += p.vy * dt;
 
     resolveRuinCollisions(p);
+    updateLevel2Obstacles(p, dt);
     updateRoutePuzzle(p, dt);
     updateExitGate(p);
     updateExplorationAndArtifacts(p);
@@ -4007,6 +4181,7 @@
     // Live environmental illumination underneath player
     renderChamberAtmosphere();
     renderBrazierLightPools();
+    renderLevel2Environment();
     renderExplorerLanternGlow();
     renderRoutePuzzle();
     renderExitGate();
@@ -4124,6 +4299,9 @@
       setState(GAME_STATES.PLAYING);
       canvas.focus();
     });
+    if (ui.nextLevelBtn) {
+      ui.nextLevelBtn.addEventListener("click", startLevel2);
+    }
     ui.playAgainBtn.addEventListener("click", () => {
       resetWorld();
       setState(GAME_STATES.PLAYING);
