@@ -8,8 +8,11 @@
     MAX_DT: 0.05, // Clamp delta time (seconds) to avoid big simulation jumps
     FIXED_STEP: 1 / 60,
     PLAYER_RADIUS: 14,
-    PLAYER_SPEED: 230,
-    PLAYER_ACCEL: 14,
+    PLAYER_COLLIDER_RADIUS: 10,
+    PLAYER_SPEED: 225,
+    PLAYER_ACCEL: 16,
+    PLAYER_DECEL: 18,
+    PLAYER_STOP_SPEED: 2,
     DUST_COUNT: 48,
     EMBER_COUNT: 18,
   });
@@ -174,11 +177,25 @@
     resetBtn: document.getElementById("resetBtn"),
   };
 
-  // Input state
+  // Input state (tracks press order per axis for snappy opposing-key reversal)
   const input = {
     keys: new Set(),
+    axisXStack: [],
+    axisYStack: [],
     pointer: { x: CONFIG.WIDTH / 2, y: CONFIG.HEIGHT / 2, down: false, active: false },
   };
+
+  // Key-to-direction lookup for both WASD and Arrow keys
+  const MOVE_KEY_MAP = Object.freeze({
+    KeyA: { axis: "x", dir: -1 },
+    ArrowLeft: { axis: "x", dir: -1 },
+    KeyD: { axis: "x", dir: 1 },
+    ArrowRight: { axis: "x", dir: 1 },
+    KeyW: { axis: "y", dir: -1 },
+    ArrowUp: { axis: "y", dir: -1 },
+    KeyS: { axis: "y", dir: 1 },
+    ArrowDown: { axis: "y", dir: 1 },
+  });
 
   // Atmospheric particle pools
   const atmosphere = {
@@ -1296,9 +1313,15 @@
     }
   }
 
+  function clearMovementInput() {
+    input.keys.clear();
+    input.axisXStack.length = 0;
+    input.axisYStack.length = 0;
+  }
+
   function togglePause() {
     if (game.state === GAME_STATES.PLAYING) {
-      input.keys.clear();
+      clearMovementInput();
       input.pointer.down = false;
       setState(GAME_STATES.PAUSED);
     } else if (game.state === GAME_STATES.PAUSED) {
@@ -1308,6 +1331,7 @@
   }
 
   function resetWorld() {
+    clearMovementInput();
     game.player = createInitialPlayer();
     game.elapsedTime = 0;
     game.accumulator = 0;
@@ -1321,14 +1345,31 @@
 
   // --- Input Handling ---
 
-  function getMoveAxis() {
-    let x = 0;
-    let y = 0;
+  function pushAxisKey(code) {
+    const binding = MOVE_KEY_MAP[code];
+    if (!binding) return;
+    const stack = binding.axis === "x" ? input.axisXStack : input.axisYStack;
+    if (!stack.includes(code)) {
+      stack.push(code);
+    }
+  }
 
-    if (input.keys.has("ArrowLeft") || input.keys.has("KeyA")) x -= 1;
-    if (input.keys.has("ArrowRight") || input.keys.has("KeyD")) x += 1;
-    if (input.keys.has("ArrowUp") || input.keys.has("KeyW")) y -= 1;
-    if (input.keys.has("ArrowDown") || input.keys.has("KeyS")) y += 1;
+  function removeAxisKey(code) {
+    const binding = MOVE_KEY_MAP[code];
+    if (!binding) return;
+    const stack = binding.axis === "x" ? input.axisXStack : input.axisYStack;
+    const idx = stack.indexOf(code);
+    if (idx !== -1) {
+      stack.splice(idx, 1);
+    }
+  }
+
+  function getMoveAxis() {
+    // Last-key-wins on each axis prevents awkward deadlocks during quick reversals
+    const lastX = input.axisXStack[input.axisXStack.length - 1];
+    const lastY = input.axisYStack[input.axisYStack.length - 1];
+    let x = lastX ? MOVE_KEY_MAP[lastX].dir : 0;
+    let y = lastY ? MOVE_KEY_MAP[lastY].dir : 0;
 
     if (x !== 0 && y !== 0) {
       const inv = 1 / Math.SQRT2;
@@ -1349,6 +1390,11 @@
 
   function handleKeyDown(event) {
     const { code } = event;
+
+    // Never trap OS/browser modifier shortcuts (e.g. Ctrl+W, Alt+Left)
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
 
     if (
       code === "ArrowUp" ||
@@ -1387,14 +1433,16 @@
     }
 
     input.keys.add(code);
+    pushAxisKey(code);
   }
 
   function handleKeyUp(event) {
     input.keys.delete(event.code);
+    removeAxisKey(event.code);
   }
 
   function handleWindowBlur() {
-    input.keys.clear();
+    clearMovementInput();
     input.pointer.down = false;
   }
 
@@ -1470,34 +1518,137 @@
     }
   }
 
+  function resolveCircleRect(p, radius, rx, ry, rw, rh) {
+    const closestX = Math.max(rx, Math.min(p.x, rx + rw));
+    const closestY = Math.max(ry, Math.min(p.y, ry + rh));
+    const dx = p.x - closestX;
+    const dy = p.y - closestY;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq >= radius * radius) return false;
+
+    if (distSq > 1e-6) {
+      const dist = Math.sqrt(distSq);
+      const overlap = radius - dist;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      p.x += nx * overlap;
+      p.y += ny * overlap;
+
+      // Remove inward velocity component so the explorer glides smoothly along walls
+      const vn = p.vx * nx + p.vy * ny;
+      if (vn < 0) {
+        p.vx -= vn * nx;
+        p.vy -= vn * ny;
+      }
+    } else {
+      // Fallback if center is strictly inside the rect: push out nearest edge
+      const left = p.x - rx;
+      const right = rx + rw - p.x;
+      const top = p.y - ry;
+      const bottom = ry + rh - p.y;
+      const minEdge = Math.min(left, right, top, bottom);
+      if (minEdge === left) p.x = rx - radius;
+      else if (minEdge === right) p.x = rx + rw + radius;
+      else if (minEdge === top) p.y = ry - radius;
+      else p.y = ry + rh + radius;
+    }
+    return true;
+  }
+
+  function resolveCircleObstacle(p, radius, ox, oy, orad) {
+    const dx = p.x - ox;
+    const dy = p.y - oy;
+    const minDist = radius + orad;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq >= minDist * minDist || distSq < 1e-6) return false;
+
+    const dist = Math.sqrt(distSq);
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const overlap = minDist - dist;
+    p.x += nx * overlap;
+    p.y += ny * overlap;
+
+    const vn = p.vx * nx + p.vy * ny;
+    if (vn < 0) {
+      p.vx -= vn * nx;
+      p.vy -= vn * ny;
+    }
+    return true;
+  }
+
+  function resolveRuinCollisions(p) {
+    const r = CONFIG.PLAYER_COLLIDER_RADIUS;
+    const m = RUIN.monolith;
+    const v = RUIN.sealedVault;
+
+    // Two iterations keep corners and tight doorway seams completely smooth
+    for (let iter = 0; iter < 2; iter++) {
+      for (let i = 0; i < RUIN.walls.length; i++) {
+        const w = RUIN.walls[i];
+        resolveCircleRect(p, r, w.x, w.y, w.w, w.h);
+      }
+
+      // Solid northern monolith shrine & SE sealed vault door
+      resolveCircleRect(p, r, m.x - m.w / 2 - 6, m.y - m.h / 2 + 2, m.w + 12, m.h + 10);
+      resolveCircleRect(p, r, v.x, v.y, v.w, v.h);
+
+      // Broken stone pillars
+      for (let i = 0; i < RUIN.pillars.length; i++) {
+        const pillar = RUIN.pillars[i];
+        resolveCircleObstacle(p, r, pillar.x, pillar.y, pillar.r * 0.92);
+      }
+
+      // Clamp to single-screen canvas boundaries (stops at southern entrance edge)
+      p.x = Math.max(r, Math.min(CONFIG.WIDTH - r, p.x));
+      p.y = Math.max(r, Math.min(CONFIG.HEIGHT - r - 8, p.y));
+    }
+  }
+
   function update(dt) {
     game.elapsedTime += dt;
 
     const p = game.player;
     const axis = getMoveAxis();
+    const hasInput = axis.x !== 0 || axis.y !== 0;
     const targetVx = axis.x * p.speed;
     const targetVy = axis.y * p.speed;
 
-    const blend = 1 - Math.exp(-CONFIG.PLAYER_ACCEL * dt);
+    // Frame-rate independent smooth acceleration & crisp stop deceleration
+    const rate = hasInput ? CONFIG.PLAYER_ACCEL : CONFIG.PLAYER_DECEL;
+    const blend = 1 - Math.exp(-rate * dt);
     p.vx += (targetVx - p.vx) * blend;
     p.vy += (targetVy - p.vy) * blend;
+
+    // Snap tiny residual drift cleanly to zero
+    if (!hasInput && Math.hypot(p.vx, p.vy) < CONFIG.PLAYER_STOP_SPEED) {
+      p.vx = 0;
+      p.vy = 0;
+    }
 
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
-    const margin = p.radius + 36;
-    p.x = Math.max(margin, Math.min(CONFIG.WIDTH - margin, p.x));
-    p.y = Math.max(margin, Math.min(CONFIG.HEIGHT - margin, p.y));
+    resolveRuinCollisions(p);
 
     const speed = Math.hypot(p.vx, p.vy);
-    const isMoving = speed > 14;
+    const isMoving = hasInput || speed > 14;
     p.animState = isMoving ? "walk" : "idle";
     p.animTime += dt;
     updatePlayerBlink(p, dt);
 
-    if (isMoving) {
+    if (hasInput) {
+      // Respond immediately to player steering direction
+      p.angle = Math.atan2(axis.y, axis.x);
+      p.facing = resolveFacing(p, axis.x, axis.y);
+    } else if (speed > 14) {
       p.angle = Math.atan2(p.vy, p.vx);
       p.facing = resolveFacing(p, p.vx, p.vy);
+    }
+
+    if (isMoving) {
       const speedNorm = Math.min(speed / p.speed, 1.15);
       p.walkPhase += dt * (4.5 + speedNorm * 7.2);
       p.strideWeight = Math.min(1, p.strideWeight + dt * 9);
@@ -2148,14 +2299,17 @@
     if (!game.debug) return;
 
     const p = game.player;
+    const axis = getMoveAxis();
+    const speed = Math.hypot(p.vx, p.vy);
     const lines = [
       `World: ${CONFIG.WIDTH}x${CONFIG.HEIGHT} @ ${game.dpr}x DPR`,
       `State: ${game.state}`,
       `FPS: ${Math.round(game.fps)}`,
       `Player: (${p.x.toFixed(1)}, ${p.y.toFixed(1)})`,
       `Anim: ${p.animState} (${p.facing})`,
+      `Input: (${axis.x.toFixed(2)}, ${axis.y.toFixed(2)})`,
+      `Vel: (${p.vx.toFixed(1)}, ${p.vy.toFixed(1)}) | ${Math.round(speed)} px/s`,
       `Spawn: (${RUIN.spawn.x}, ${RUIN.spawn.y})`,
-      `Vel: (${p.vx.toFixed(1)}, ${p.vy.toFixed(1)})`,
       `Pointer: (${input.pointer.x.toFixed(0)}, ${input.pointer.y.toFixed(0)})`,
       `Chambers: ${RUIN.hiddenChambers.length} + sealed vault`,
     ];
