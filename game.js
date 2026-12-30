@@ -53,34 +53,42 @@
     {
       id: "north_monolith",
       symbol: "monolith",
+      cipherIndex: 2,
+      cipherLabel: "N",
       x: 480,
       y: 122,
       title: "Monolith of Echoes",
-      text: "\"Three luminous shards sleep behind fractured walls. Gather their light before the lanterns dim.\"",
+      text: "\"[Cipher II/IV] 2nd Step: Ascend to the MONOLITH in the NORTH. Three luminous shards sleep behind fractured walls.\"",
     },
     {
       id: "west_glyph",
       symbol: "eye",
+      cipherIndex: 1,
+      cipherLabel: "W",
       x: 150,
       y: 238,
       title: "Watcher's Rune",
-      text: "\"An etched eye gazes north through the breach—beyond lies the sunken sanctum's first relic.\"",
+      text: "\"[Cipher I/IV] 1st Step: Begin where the Eye watches from the WEST. Beyond the breach lies the sunken sanctum.\"",
     },
     {
       id: "east_glyph",
       symbol: "diamond",
+      cipherIndex: 3,
+      cipherLabel: "E",
       x: 806,
       y: 244,
       title: "Reliquary Mark",
-      text: "\"Chiseled beneath the archway: 'Inside silent obsidian, the jade shard endures.'\"",
+      text: "\"[Cipher III/IV] 3rd Step: Cross to the DIAMOND in the EAST. Inside silent obsidian, the jade shard endures.\"",
     },
     {
       id: "sw_fissure",
       symbol: "spiral",
+      cipherIndex: 4,
+      cipherLabel: "S",
       x: 252,
       y: 441,
       title: "Cracked Fissure Sigil",
-      text: "\"Cold mist curls through the broken masonry. Something glimmers behind the rubble to the west.\"",
+      text: "\"[Cipher IV/IV] 4th Step: Close the ring at the SUNDIAL to the SOUTH. Cold mist curls through the broken masonry.\"",
     },
     {
       id: "vault_seal",
@@ -2637,6 +2645,23 @@
       spawnPickupBurst(clue.x, clue.y, [251, 191, 36]);
       bumpHudPill(ui.cluesPill);
       bumpHudPill(ui.scoreValue.parentElement);
+
+      // Award bonus when all 4 interconnected route cipher clues are gathered
+      const cipherClues = CLUES.filter((c) => c.cipherIndex);
+      if (cipherClues.every((c) => game.discoveredClues.has(c.id))) {
+        const justCompleted = Boolean(clue.cipherIndex);
+        if (justCompleted) {
+          game.score += 200;
+          game.floatingPopups.push({
+            x: clue.x,
+            y: clue.y - 26,
+            text: "Full Route Cipher Unlocked! +200",
+            color: [94, 234, 212],
+            life: 0,
+            maxLife: 1.8,
+          });
+        }
+      }
       syncHud();
     }
 
@@ -4352,6 +4377,40 @@
     ctx.restore();
   }
 
+  function renderCipherTracker() {
+    if (game.state !== GAME_STATES.PLAYING) return;
+    const cipherClues = CLUES.filter((c) => c.cipherIndex).sort(
+      (a, b) => a.cipherIndex - b.cipherIndex
+    );
+    const foundCount = cipherClues.filter((c) => game.discoveredClues.has(c.id)).length;
+    if (foundCount === 0) return;
+
+    const parts = cipherClues.map((c) =>
+      game.discoveredClues.has(c.id) ? c.cipherLabel : "?"
+    );
+    const text = `ROUTE CIPHER:  ${parts.join("  →  ")}  (${foundCount}/4)`;
+
+    ctx.save();
+    ctx.font = "700 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    const w = ctx.measureText(text).width + 20;
+    const x = CONFIG.WIDTH / 2 - w / 2;
+    const y = 44;
+
+    ctx.fillStyle = "rgba(8, 13, 19, 0.8)";
+    ctx.strokeStyle =
+      foundCount === 4 ? "rgba(94, 234, 212, 0.82)" : "rgba(251, 191, 36, 0.48)";
+    ctx.lineWidth = 1.2;
+    drawRoundedRectPath(ctx, x, y, w, 22, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = foundCount === 4 ? "#99f6e4" : "#fde68a";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, CONFIG.WIDTH / 2, y + 11.5);
+    ctx.restore();
+  }
+
   function render() {
     // Blit pre-rendered ancient ruin architecture & stone textures
     ctx.drawImage(ruinCanvas, 0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
@@ -4377,6 +4436,7 @@
 
     renderCluePrompt();
     renderGatePrompt();
+    renderCipherTracker();
     renderDebugOverlay();
   }
 
