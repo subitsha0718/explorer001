@@ -1070,7 +1070,10 @@
     ui.explorationPercent.textContent = `${pct}%`;
     ui.explorationFill.style.width = `${pct}%`;
 
-    renderInventoryPanel();
+    // Only rebuild the inventory DOM when the panel is actually open
+    if (game.inventoryOpen) {
+      renderInventoryPanel();
+    }
   }
 
   function renderInventoryPanel() {
