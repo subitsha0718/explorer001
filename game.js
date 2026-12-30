@@ -447,6 +447,8 @@
     score: 0,
     timeRemaining: LEVEL_CONFIG.timeLimit,
     artifacts: createInitialArtifacts(),
+    gates: createInitialGates(),
+    nearbyGateId: null,
     discoveredClues: new Set(),
     nearbyClueId: null,
     activeClueId: null,
@@ -466,6 +468,147 @@
     dpr: 1,
     player: createInitialPlayer(),
   };
+
+  function createInitialGates() {
+    return [
+      {
+        id: "gate_nw",
+        name: "Sanctum Gate",
+        x: 118,
+        y: 196,
+        w: 62,
+        h: 24,
+        orientation: "horizontal",
+        requiredArtifacts: ["key_west"],
+        requiredClues: [],
+        requirementLabel: "Requires West Wing Key",
+        points: 150,
+        color: [251, 191, 36],
+        unlocked: false,
+        openProgress: 0,
+      },
+      {
+        id: "gate_ne",
+        name: "Reliquary Gate",
+        x: 778,
+        y: 204,
+        w: 56,
+        h: 24,
+        orientation: "horizontal",
+        requiredArtifacts: ["key_east"],
+        requiredClues: [],
+        requirementLabel: "Requires East Wing Key",
+        points: 150,
+        color: [251, 191, 36],
+        unlocked: false,
+        openProgress: 0,
+      },
+      {
+        id: "gate_sw",
+        name: "Fissure Seal",
+        x: 208,
+        y: 416,
+        w: 24,
+        h: 50,
+        orientation: "vertical",
+        requiredArtifacts: [],
+        requiredClues: ["sw_fissure"],
+        requirementLabel: "Requires Fissure Sigil clue",
+        points: 150,
+        color: [94, 234, 212],
+        unlocked: false,
+        openProgress: 0,
+      },
+      {
+        id: "gate_vault",
+        name: "Ancient Vault",
+        x: RUIN.sealedVault.x,
+        y: RUIN.sealedVault.y,
+        w: RUIN.sealedVault.w,
+        h: RUIN.sealedVault.h,
+        orientation: "horizontal",
+        requiredArtifacts: [
+          "crystal_nw_sanctum",
+          "crystal_ne_reliquary",
+          "crystal_sw_alcove",
+        ],
+        requiredClues: ["vault_seal"],
+        requirementLabel: "Requires 3 Crystals + Vault Clue",
+        points: 500,
+        color: [192, 132, 252],
+        unlocked: false,
+        openProgress: 0,
+      },
+    ];
+  }
+
+  function canUnlockGate(gate) {
+    if (!gate || gate.unlocked) return false;
+    const hasArtifacts = gate.requiredArtifacts.every((id) => {
+      const art = game.artifacts.find((a) => a.id === id);
+      return Boolean(art && art.collected);
+    });
+    const hasClues = gate.requiredClues.every((id) => game.discoveredClues.has(id));
+    return hasArtifacts && hasClues;
+  }
+
+  function findNearestLockedGate(px, py, maxDist) {
+    let best = null;
+    let bestDistSq = maxDist * maxDist;
+    for (let i = 0; i < game.gates.length; i++) {
+      const g = game.gates[i];
+      if (g.unlocked) continue;
+      const cx = g.x + g.w / 2;
+      const cy = g.y + g.h / 2;
+      const nearestX = Math.max(g.x, Math.min(px, g.x + g.w));
+      const nearestY = Math.max(g.y, Math.min(py, g.y + g.h));
+      const dx = px - nearestX;
+      const dy = py - nearestY;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        best = { gate: g, cx, cy };
+      }
+    }
+    return best ? best.gate : null;
+  }
+
+  function tryUnlockNearbyGate() {
+    if (game.state !== GAME_STATES.PLAYING || !game.nearbyGateId) return false;
+    const gate = game.gates.find((g) => g.id === game.nearbyGateId);
+    if (!gate || gate.unlocked) return false;
+
+    const cx = gate.x + gate.w / 2;
+    const cy = gate.y + gate.h / 2;
+
+    if (!canUnlockGate(gate)) {
+      game.floatingPopups.push({
+        x: cx,
+        y: gate.y - 10,
+        text: gate.requirementLabel,
+        color: [251, 113, 133],
+        life: 0,
+        maxLife: 1.35,
+      });
+      return true;
+    }
+
+    gate.unlocked = true;
+    game.nearbyGateId = null;
+    game.score += gate.points;
+    spawnPickupBurst(cx, cy, gate.color);
+    game.floatingPopups.push({
+      x: cx,
+      y: gate.y - 10,
+      text: `+${gate.points} ${gate.name} Unlocked`,
+      color: gate.color,
+      life: 0,
+      maxLife: 1.5,
+    });
+    bumpHudPill(ui.scoreValue.parentElement);
+    syncHud();
+    return true;
+  }
 
   function createInitialArtifacts() {
     return [
@@ -1837,6 +1980,8 @@
     game.score = 0;
     game.timeRemaining = LEVEL_CONFIG.timeLimit;
     game.artifacts = createInitialArtifacts();
+    game.gates = createInitialGates();
+    game.nearbyGateId = null;
     game.selectedArtifactId = null;
     game.discoveredClues = new Set();
     game.nearbyClueId = null;
@@ -2015,13 +2160,24 @@
       }
 
       if (code === "KeyE" && game.state === GAME_STATES.PLAYING) {
-        toggleInvestigateClue();
+        if (game.activeClueId || game.nearbyClueId) {
+          toggleInvestigateClue();
+          return;
+        }
+        if (game.nearbyGateId) {
+          tryUnlockNearbyGate();
+          return;
+        }
         return;
       }
 
       if ((code === "Enter" || code === "Space") && game.state === GAME_STATES.PLAYING) {
         if (game.activeClueId || game.nearbyClueId) {
           toggleInvestigateClue();
+          return;
+        }
+        if (game.nearbyGateId) {
+          tryUnlockNearbyGate();
           return;
         }
       }
@@ -2226,6 +2382,15 @@
         if (hit) contacts.add(col.category);
       }
 
+      // Locked ancient gates block passage until unlocked by required artifacts or clues
+      for (let i = 0; i < game.gates.length; i++) {
+        const g = game.gates[i];
+        if (g.unlocked) continue;
+        if (resolveCircleRect(p, r, g.x, g.y, g.w, g.h)) {
+          contacts.add("gate");
+        }
+      }
+
       // Clamp to single-screen canvas boundaries (stops cleanly at south doorway edge)
       if (p.x < r) {
         p.x = r;
@@ -2289,6 +2454,10 @@
         break;
       }
     }
+
+    // Track closest locked ancient gate
+    const nearGate = findNearestLockedGate(p.x, p.y, 38);
+    game.nearbyGateId = nearGate ? nearGate.id : null;
 
     // Track closest ancient inscription/clue & auto-dismiss if player walks away
     const nearest = findNearestClue(p.x, p.y, LEVEL_CONFIG.clueInteractRadius);
@@ -2400,6 +2569,14 @@
       pop.y -= 24 * dt;
       if (pop.life >= pop.maxLife) {
         game.floatingPopups.splice(i, 1);
+      }
+    }
+
+    // Smoothly slide unlocked ancient gates open
+    for (let i = 0; i < game.gates.length; i++) {
+      const g = game.gates[i];
+      if (g.unlocked && g.openProgress < 1) {
+        g.openProgress = Math.min(1, g.openProgress + dt * 2.1);
       }
     }
 
@@ -3442,6 +3619,92 @@
     ctx.restore();
   }
 
+  function renderAncientGates() {
+    const t = game.ambientTime;
+    game.gates.forEach((g) => {
+      if (g.openProgress >= 1) return;
+      const slide = g.openProgress * g.openProgress * (3 - 2 * g.openProgress);
+      const [r, gr, b] = g.color;
+      const ready = canUnlockGate(g);
+      const pulse = 0.65 + Math.sin(t * 2.6) * 0.35;
+
+      ctx.save();
+      if (g.orientation === "horizontal") {
+        const halfW = g.w / 2;
+        const offset = slide * (halfW - 2);
+        // Left & right sliding ancient iron-and-stone leaves
+        ctx.fillStyle = "#2b3238";
+        ctx.strokeStyle = ready ? `rgba(${r}, ${gr}, ${b}, 0.95)` : "rgba(148, 163, 184, 0.45)";
+        ctx.lineWidth = 1.6;
+        ctx.fillRect(g.x - offset, g.y, halfW, g.h);
+        ctx.strokeRect(g.x - offset + 0.5, g.y + 0.5, halfW - 1, g.h - 1);
+        ctx.fillRect(g.x + halfW + offset, g.y, halfW, g.h);
+        ctx.strokeRect(g.x + halfW + offset + 0.5, g.y + 0.5, halfW - 1, g.h - 1);
+      } else {
+        const halfH = g.h / 2;
+        const offset = slide * (halfH - 2);
+        ctx.fillStyle = "#2b3238";
+        ctx.strokeStyle = ready ? `rgba(${r}, ${gr}, ${b}, 0.95)` : "rgba(148, 163, 184, 0.45)";
+        ctx.lineWidth = 1.6;
+        ctx.fillRect(g.x, g.y - offset, g.w, halfH);
+        ctx.strokeRect(g.x + 0.5, g.y - offset + 0.5, g.w - 1, halfH - 1);
+        ctx.fillRect(g.x, g.y + halfH + offset, g.w, halfH);
+        ctx.strokeRect(g.x + 0.5, g.y + halfH + offset + 0.5, g.w - 1, halfH - 1);
+      }
+
+      // Glowing lock emblem at center while locked
+      if (!g.unlocked) {
+        const cx = g.x + g.w / 2;
+        const cy = g.y + g.h / 2;
+        const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, 16);
+        glow.addColorStop(0, `rgba(${r}, ${gr}, ${b}, ${(ready ? 0.55 : 0.25) * pulse})`);
+        glow.addColorStop(1, `rgba(${r}, ${gr}, ${b}, 0)`);
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = ready ? `rgb(${r}, ${gr}, ${b})` : "#64748b";
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+  }
+
+  function renderGatePrompt() {
+    if (game.state !== GAME_STATES.PLAYING || !game.nearbyGateId || game.activeClueId || game.nearbyClueId) {
+      return;
+    }
+    const gate = game.gates.find((g) => g.id === game.nearbyGateId);
+    if (!gate || gate.unlocked) return;
+
+    const ready = canUnlockGate(gate);
+    const label = ready ? `[E] Unlock ${gate.name}` : `Locked: ${gate.requirementLabel}`;
+    const px = Math.max(120, Math.min(CONFIG.WIDTH - 120, gate.x + gate.w / 2));
+    const py = Math.max(54, gate.y - 18 + Math.sin(game.ambientTime * 4) * 2);
+
+    ctx.save();
+    ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+    const textW = ctx.measureText(label).width;
+    const boxW = textW + 16;
+    const boxH = 22;
+
+    ctx.fillStyle = "rgba(8, 13, 19, 0.9)";
+    ctx.strokeStyle = ready ? "rgba(94, 234, 212, 0.9)" : "rgba(251, 113, 133, 0.78)";
+    ctx.lineWidth = 1.3;
+    drawRoundedRectPath(ctx, px - boxW / 2, py - boxH / 2, boxW, boxH, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = ready ? "#ccfbf1" : "#fecdd3";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, px, py + 0.5);
+    ctx.restore();
+  }
+
   function render() {
     // Blit pre-rendered ancient ruin architecture & stone textures
     ctx.drawImage(ruinCanvas, 0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
@@ -3450,6 +3713,7 @@
     renderChamberAtmosphere();
     renderBrazierLightPools();
     renderExplorerLanternGlow();
+    renderAncientGates();
     renderClues();
     renderArtifacts();
 
@@ -3461,6 +3725,7 @@
     renderMoonlightShaftsAndDust();
 
     renderCluePrompt();
+    renderGatePrompt();
     renderDebugOverlay();
   }
 
