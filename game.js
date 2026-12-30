@@ -411,6 +411,7 @@
     bdClues: document.getElementById("bdClues"),
     bdExploration: document.getElementById("bdExploration"),
     bdCompletion: document.getElementById("bdCompletion"),
+    endAchievements: document.getElementById("endAchievements"),
     startBtn: document.getElementById("startBtn"),
     resumeBtn: document.getElementById("resumeBtn"),
     resetBtn: document.getElementById("resetBtn"),
@@ -2243,6 +2244,24 @@
       if (ui.bdClues) ui.bdClues.textContent = `+${cluePts}`;
       if (ui.bdExploration) ui.bdExploration.textContent = `+${explorePts}`;
       if (ui.bdCompletion) ui.bdCompletion.textContent = `+${completionPts}`;
+
+      const isVictory = nextState === GAME_STATES.COMPLETE;
+      ui.endOverlay.dataset.outcome = isVictory ? "victory" : "failure";
+
+      if (ui.endAchievements) {
+        const earned = [];
+        if (pct === 100) earned.push("Master Explorer");
+        if (collected === game.artifacts.length) earned.push("Relic Hunter");
+        if (cipherBonus > 0) earned.push("Cipher Scholar");
+        if (game.routePuzzle && game.routePuzzle.solved) earned.push("Pathfinder");
+        if (isVictory && game.level === 2 && game.timeRemaining > 0) earned.push("Swift Delver");
+
+        ui.endAchievements.innerHTML = earned.length
+          ? earned.map((label) => `<span class="achievement-badge">★ ${label}</span>`).join("")
+          : `<span class="achievement-badge">Keep Exploring</span>`;
+      }
+
+      ui.playAgainBtn.textContent = isVictory ? "Retry Level" : "Try Again";
       if (ui.nextLevelBtn) {
         ui.nextLevelBtn.hidden = !(nextState === GAME_STATES.COMPLETE && game.level === 1);
       }

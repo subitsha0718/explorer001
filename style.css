@@ -699,6 +699,43 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+.achievement-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 18px;
+}
+
+.achievement-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: #fef3c7;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+}
+
+#endOverlay[data-outcome="victory"] .overlay-card {
+  border-color: rgba(94, 234, 212, 0.65);
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.6), 0 0 36px rgba(94, 234, 212, 0.18);
+}
+
+#endOverlay[data-outcome="victory"] .overlay-title {
+  color: #99f6e4;
+}
+
+#endOverlay[data-outcome="failure"] .overlay-card {
+  border-color: rgba(251, 113, 133, 0.65);
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.6), 0 0 36px rgba(251, 113, 133, 0.18);
+}
+
+#endOverlay[data-outcome="failure"] .overlay-title {
+  color: #fecdd3;
+}
+
 /* Ancient Inscription / Clue Panel */
 .clue-panel {
   position: absolute;
