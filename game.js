@@ -22,6 +22,7 @@
 
   // Centralized ancient ruin layout (reusable for future collisions & discovery triggers)
   const RUIN = Object.freeze({
+    spawn: { x: 480, y: 474, angle: -Math.PI / 2, facing: "up" },
     plaza: { x: 480, y: 278, outerRadius: 100, innerRadius: 56 },
     hiddenChambers: [
       {
@@ -203,14 +204,22 @@
 
   function createInitialPlayer() {
     return {
-      x: RUIN.plaza.x,
-      y: RUIN.plaza.y,
+      x: RUIN.spawn.x,
+      y: RUIN.spawn.y,
       vx: 0,
       vy: 0,
-      angle: -Math.PI / 2,
+      angle: RUIN.spawn.angle,
+      facing: RUIN.spawn.facing,
+      animState: "idle",
+      animTime: 0,
+      walkPhase: 0,
+      strideWeight: 0,
+      lastStepIndex: -1,
+      blinkTimer: 2.6,
+      isBlinking: false,
       radius: CONFIG.PLAYER_RADIUS,
       speed: CONFIG.PLAYER_SPEED,
-      pulse: 0,
+      footsteps: [],
     };
   }
 
@@ -1400,6 +1409,13 @@
   function updateAtmosphere(dt) {
     game.ambientTime += dt;
 
+    // Keep idle breathing, scarf flutter, and lantern flicker alive on menu
+    if (game.state === GAME_STATES.MENU) {
+      const p = game.player;
+      p.animTime += dt;
+      updatePlayerBlink(p, dt);
+    }
+
     atmosphere.dust.forEach((m) => {
       m.x += (m.vx + Math.sin(game.ambientTime * 0.7 + m.phase) * 4) * dt;
       m.y += (m.vy + Math.cos(game.ambientTime * 0.5 + m.phase) * 2.5) * dt;
@@ -1411,6 +1427,47 @@
       em.life += em.speed * dt;
       if (em.life >= 1) em.life -= 1;
     });
+  }
+
+  function updatePlayerBlink(p, dt) {
+    p.blinkTimer -= dt;
+    if (p.blinkTimer <= 0) {
+      if (p.isBlinking) {
+        p.isBlinking = false;
+        p.blinkTimer = 2.4 + Math.random() * 2.8;
+      } else {
+        p.isBlinking = true;
+        p.blinkTimer = 0.12;
+      }
+    }
+  }
+
+  function resolveFacing(p, vx, vy) {
+    const absX = Math.abs(vx);
+    const absY = Math.abs(vy);
+    const hysteresis = 1.15;
+
+    if (p.facing === "left" || p.facing === "right") {
+      if (absY > absX * hysteresis) return vy < 0 ? "up" : "down";
+      return vx < 0 ? "left" : "right";
+    }
+    if (absX > absY * hysteresis) return vx < 0 ? "left" : "right";
+    return vy < 0 ? "up" : "down";
+  }
+
+  function spawnFootstepDust(p, side) {
+    const perpX = p.facing === "up" || p.facing === "down" ? side * 5.5 : 0;
+    const perpY = p.facing === "left" || p.facing === "right" ? side * 2 : 0;
+    p.footsteps.push({
+      x: p.x + perpX + (Math.random() - 0.5) * 2,
+      y: p.y + 10 + perpY,
+      r: 2.6 + Math.random() * 1.4,
+      life: 0,
+      maxLife: 0.42,
+    });
+    if (p.footsteps.length > 16) {
+      p.footsteps.shift();
+    }
   }
 
   function update(dt) {
@@ -1432,12 +1489,37 @@
     p.x = Math.max(margin, Math.min(CONFIG.WIDTH - margin, p.x));
     p.y = Math.max(margin, Math.min(CONFIG.HEIGHT - margin, p.y));
 
-    const speedSq = p.vx * p.vx + p.vy * p.vy;
-    if (speedSq > 25) {
+    const speed = Math.hypot(p.vx, p.vy);
+    const isMoving = speed > 14;
+    p.animState = isMoving ? "walk" : "idle";
+    p.animTime += dt;
+    updatePlayerBlink(p, dt);
+
+    if (isMoving) {
       p.angle = Math.atan2(p.vy, p.vx);
+      p.facing = resolveFacing(p, p.vx, p.vy);
+      const speedNorm = Math.min(speed / p.speed, 1.15);
+      p.walkPhase += dt * (4.5 + speedNorm * 7.2);
+      p.strideWeight = Math.min(1, p.strideWeight + dt * 9);
+
+      // Emit a subtle stone-dust puff on each foot plant
+      const stepIndex = Math.floor(p.walkPhase / Math.PI);
+      if (stepIndex !== p.lastStepIndex) {
+        p.lastStepIndex = stepIndex;
+        spawnFootstepDust(p, stepIndex % 2 === 0 ? -1 : 1);
+      }
+    } else {
+      // Smoothly return legs & bounce to idle resting pose
+      p.strideWeight = Math.max(0, p.strideWeight - dt * 7);
     }
 
-    p.pulse += dt * (2.5 + Math.min(speedSq / 25000, 3));
+    // Update fading footstep puffs
+    for (let i = p.footsteps.length - 1; i >= 0; i--) {
+      p.footsteps[i].life += dt;
+      if (p.footsteps[i].life >= p.footsteps[i].maxLife) {
+        p.footsteps.splice(i, 1);
+      }
+    }
   }
 
   // --- Rendering ---
@@ -1619,46 +1701,445 @@
     ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
   }
 
-  function renderPlayer() {
+  function getLanternWorldPos(p) {
+    const t = p.animTime;
+    const w = p.strideWeight;
+    const bob = Math.abs(Math.sin(p.walkPhase)) * 2.6 * w;
+    const breathe = Math.sin(t * 2.9) * 1.1 * (1 - w);
+    const armSwing = Math.sin(p.walkPhase) * 2.4 * w;
+
+    if (p.facing === "up") {
+      return { x: p.x + 12, y: p.y - 3 - bob - breathe + armSwing * 0.5 };
+    }
+    if (p.facing === "down") {
+      return { x: p.x + 12, y: p.y - 1 - bob - breathe - armSwing * 0.5 };
+    }
+    const dir = p.facing === "left" ? -1 : 1;
+    return { x: p.x + dir * (13 + armSwing * 0.6), y: p.y - 2 - bob - breathe };
+  }
+
+  function renderExplorerLanternGlow() {
     const p = game.player;
-    const haloRadius = p.radius + 10 + Math.sin(p.pulse) * 2.5;
+    const lamp = getLanternWorldPos(p);
+    const flicker =
+      0.9 + Math.sin(game.ambientTime * 8.4) * 0.06 + Math.sin(game.ambientTime * 15.2) * 0.04;
+    const radius = 92 * flicker;
 
-    // Grounded shadow beneath explorer
-    ctx.fillStyle = "rgba(4, 7, 11, 0.5)";
-    ctx.beginPath();
-    ctx.ellipse(p.x + 2, p.y + 6, p.radius * 0.95, p.radius * 0.65, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Soft ambient cyan lantern halo
-    const glow = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, haloRadius * 1.8);
-    glow.addColorStop(0, "rgba(56, 189, 248, 0.36)");
-    glow.addColorStop(1, "rgba(56, 189, 248, 0)");
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const glow = ctx.createRadialGradient(lamp.x, lamp.y, 2, lamp.x, lamp.y, radius);
+    glow.addColorStop(0, `rgba(253, 224, 130, ${0.22 * flicker})`);
+    glow.addColorStop(0.38, `rgba(245, 158, 11, ${0.1 * flicker})`);
+    glow.addColorStop(1, "rgba(245, 158, 11, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, haloRadius * 1.8, 0, Math.PI * 2);
+    ctx.arc(lamp.x, lamp.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function renderFootstepDust(p) {
+    p.footsteps.forEach((f) => {
+      const k = f.life / f.maxLife;
+      const alpha = (1 - k) * 0.34;
+      const rad = f.r + k * 5.2;
+      ctx.fillStyle = `rgba(176, 186, 190, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function drawExplorerBoot(c, x, y, w, h) {
+    c.fillStyle = "#3a2518";
+    c.strokeStyle = "#1b110b";
+    c.lineWidth = 1.2;
+    drawRoundedRectPath(c, x - w / 2, y - h / 2, w, h, 2.5);
+    c.fill();
+    c.stroke();
+    // Subtle leather highlight on toe
+    c.fillStyle = "rgba(180, 132, 92, 0.35)";
+    c.fillRect(x - w / 2 + 1.5, y - h / 2 + 1, w - 3, 2);
+  }
+
+  function drawExplorerLantern(c, x, y, sway) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(sway);
+
+    // Brass handle
+    c.strokeStyle = "#c99b52";
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.arc(0, -4.5, 2.6, Math.PI, 0);
+    c.stroke();
+
+    // Lantern housing cap & base
+    c.fillStyle = "#5c4328";
+    c.fillRect(-3.6, -3.5, 7.2, 2);
+    c.fillRect(-3.2, 3.2, 6.4, 2);
+
+    // Warm glass globe
+    c.fillStyle = "#fef08a";
+    c.strokeStyle = "#926227";
+    c.lineWidth = 1;
+    drawRoundedRectPath(c, -3.2, -2, 6.4, 5.4, 2);
+    c.fill();
+    c.stroke();
+
+    // Bright flame core
+    c.fillStyle = "#ffffff";
+    c.beginPath();
+    c.arc(0, 0.8, 1.5, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  function drawExplorerHat(c, y, tilt, facing) {
+    c.save();
+    c.translate(0, y);
+    c.rotate(tilt);
+
+    // Wide brim shadow underside
+    c.fillStyle = "#3a2315";
+    c.beginPath();
+    c.ellipse(0, 2.6, 13.5, 6.2, 0, 0, Math.PI * 2);
+    c.fill();
+
+    // Main leather brim
+    const brimGrad = c.createLinearGradient(-13, -3, 13, 4);
+    brimGrad.addColorStop(0, "#865734");
+    brimGrad.addColorStop(0.55, "#6b4326");
+    brimGrad.addColorStop(1, "#492c18");
+    c.fillStyle = brimGrad;
+    c.strokeStyle = "#26160c";
+    c.lineWidth = 1.3;
+    c.beginPath();
+    c.ellipse(0, 1.4, 13.2, 5.4, 0, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+
+    // Crown body
+    const crownShift = facing === "right" ? -1 : 0;
+    const crownGrad = c.createLinearGradient(-7, -10, 7, 1);
+    crownGrad.addColorStop(0, "#9b6940");
+    crownGrad.addColorStop(0.5, "#72492a");
+    crownGrad.addColorStop(1, "#4e301a");
+    c.fillStyle = crownGrad;
+    c.beginPath();
+    c.moveTo(-7.2 + crownShift, 1.2);
+    c.quadraticCurveTo(-7.6 + crownShift, -9.2, crownShift, -9.4);
+    c.quadraticCurveTo(7.6 + crownShift, -9.2, 7.2 + crownShift, 1.2);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    // Teal expedition hatband echoing the ancient ruin runes
+    c.fillStyle = "#2dd4bf";
+    c.fillRect(-6.8 + crownShift, -2.2, 13.6, 2.4);
+    c.fillStyle = "#facc15";
+    c.fillRect(-1.5 + crownShift, -2.5, 3, 3);
+
+    c.restore();
+  }
+
+  function drawExplorerScarfTail(c, anchorX, anchorY, dirX, t, w) {
+    const wave1 = Math.sin(t * (4.2 + w * 6.5)) * (2.2 + w * 2.8);
+    const wave2 = Math.sin(t * (4.2 + w * 6.5) - 1.2) * (3.2 + w * 3.8);
+    const tailLen = 9 + w * 6.5;
+
+    c.fillStyle = "#14b8a6";
+    c.strokeStyle = "#0b524c";
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(anchorX - 2.4, anchorY);
+    c.quadraticCurveTo(
+      anchorX + dirX * tailLen * 0.55 + wave1 * 0.4,
+      anchorY + 5 + wave1 * 0.25,
+      anchorX + dirX * tailLen + wave2 * 0.55,
+      anchorY + 9 + Math.abs(wave1) * 0.25
+    );
+    c.lineTo(
+      anchorX + dirX * tailLen + wave2 * 0.55 - 3.6,
+      anchorY + 11.5 + Math.abs(wave1) * 0.25
+    );
+    c.quadraticCurveTo(
+      anchorX + dirX * tailLen * 0.45 + wave1 * 0.3,
+      anchorY + 6,
+      anchorX + 2.2,
+      anchorY + 1
+    );
+    c.closePath();
+    c.fill();
+    c.stroke();
+  }
+
+  function drawExplorerBackpack(c, x, y, w, h, detailed) {
+    c.fillStyle = "#4b5a46";
+    c.strokeStyle = "#20291e";
+    c.lineWidth = 1.2;
+    drawRoundedRectPath(c, x - w / 2, y, w, h, 3.5);
+    c.fill();
+    c.stroke();
+
+    // Rolled sleeping mat strapped to top of pack
+    c.fillStyle = "#8a7352";
+    drawRoundedRectPath(c, x - w / 2 + 1, y - 3.2, w - 2, 4.6, 2.2);
+    c.fill();
+    c.stroke();
+
+    if (detailed) {
+      // Leather straps & brass buckle
+      c.fillStyle = "#5b3b24";
+      c.fillRect(x - w / 2 + 2.5, y - 3.2, 2.2, h + 2.6);
+      c.fillRect(x + w / 2 - 4.7, y - 3.2, 2.2, h + 2.6);
+      // Small glowing cyan relic compass clipped to center pocket
+      c.fillStyle = "#67e8f9";
+      c.beginPath();
+      c.arc(x, y + h * 0.56, 2.2, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+
+  function renderPlayer() {
+    const p = game.player;
+    renderFootstepDust(p);
+
+    const t = p.animTime;
+    const w = p.strideWeight;
+    const stride = Math.sin(p.walkPhase) * w;
+    const bounce = Math.abs(Math.sin(p.walkPhase)) * 2.6 * w;
+    const breathe = Math.sin(t * 2.9) * 1.1 * (1 - w);
+    const bodyLift = bounce + breathe;
+    const bodyTilt = stride * 0.045;
+    const hatLag = Math.sin(p.walkPhase - 0.65) * 1.0 * w;
+    const lanternSway = Math.sin(t * 3.1) * 0.08 + stride * 0.14;
+
+    // Grounded contact shadow beneath the explorer
+    const shadowScale = 1 - bounce * 0.045;
+    ctx.fillStyle = "rgba(4, 7, 11, 0.52)";
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + 10.5, 11.5 * shadowScale, 5.8 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.save();
     ctx.translate(p.x, p.y);
-    ctx.rotate(p.angle);
 
-    ctx.fillStyle = "#0ea5e9";
-    ctx.strokeStyle = "#f0f9ff";
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    const isSide = p.facing === "left" || p.facing === "right";
+    if (p.facing === "left") {
+      ctx.scale(-1, 1);
+    }
 
-    // Heading chevron
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.moveTo(p.radius * 0.6, 0);
-    ctx.lineTo(-p.radius * 0.3, -p.radius * 0.44);
-    ctx.lineTo(-p.radius * 0.08, 0);
-    ctx.lineTo(-p.radius * 0.3, p.radius * 0.44);
-    ctx.closePath();
-    ctx.fill();
+    if (p.facing === "up") {
+      // --- BACK VIEW (starting pose entering the ruins) ---
+      const leftLift = Math.max(0, -stride) * 2.8;
+      const rightLift = Math.max(0, stride) * 2.8;
+      drawExplorerBoot(ctx, -4.4, 9.2 + stride * 3.0 - leftLift, 5.6, 5.8);
+      drawExplorerBoot(ctx, 4.4, 9.2 - stride * 3.0 - rightLift, 5.6, 5.8);
+
+      ctx.save();
+      ctx.translate(0, -bodyLift);
+      ctx.rotate(bodyTilt);
+
+      // Swinging free left arm & lantern-holding right arm
+      ctx.fillStyle = "#9c6b3b";
+      ctx.strokeStyle = "#2b1d12";
+      ctx.lineWidth = 1.2;
+      drawRoundedRectPath(ctx, -11.4, -3.5 - stride * 2.4, 4.6, 8.8, 2.2);
+      ctx.fill();
+      ctx.stroke();
+
+      drawRoundedRectPath(ctx, 6.8, -3.8 + stride * 1.4, 4.6, 8.4, 2.2);
+      ctx.fill();
+      ctx.stroke();
+      drawExplorerLantern(ctx, 12, -1 + stride * 1.2, lanternSway);
+
+      // Explorer tunic torso
+      ctx.fillStyle = "#c08c52";
+      drawRoundedRectPath(ctx, -8.2, -5.8, 16.4, 13.5, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Detailed expedition backpack on the back
+      drawExplorerBackpack(ctx, 0, -4.2, 13.2, 11.4, true);
+
+      // Flowing teal scarf tails waving behind shoulders
+      drawExplorerScarfTail(ctx, -2.5, -5.8, -0.35, t, w);
+
+      // Back of head / dark hair beneath hat
+      ctx.fillStyle = "#3c281c";
+      ctx.beginPath();
+      ctx.arc(0, -10.8, 6.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Wide-brimmed adventurer hat with slight follow-through tilt
+      drawExplorerHat(ctx, -12.6 + hatLag * 0.4, bodyTilt * 0.8, "up");
+      ctx.restore();
+    } else if (p.facing === "down") {
+      // --- FRONT VIEW ---
+      const leftLift = Math.max(0, stride) * 2.8;
+      const rightLift = Math.max(0, -stride) * 2.8;
+      drawExplorerBoot(ctx, -4.5, 9.2 - stride * 3.0 - leftLift, 5.8, 6.0);
+      drawExplorerBoot(ctx, 4.5, 9.2 + stride * 3.0 - rightLift, 5.8, 6.0);
+
+      ctx.save();
+      ctx.translate(0, -bodyLift);
+      ctx.rotate(bodyTilt);
+
+      // Flowing scarf tail peeking behind shoulder
+      drawExplorerScarfTail(ctx, -5.8, -5.2, -0.65, t, w);
+
+      // Backpack edges peeking behind shoulders
+      drawExplorerBackpack(ctx, 0, -4.2, 17.6, 8.6, false);
+
+      // Explorer tunic torso & leather belt
+      const coatGrad = ctx.createLinearGradient(-8, -6, 8, 8);
+      coatGrad.addColorStop(0, "#d4a064");
+      coatGrad.addColorStop(1, "#9a6938");
+      ctx.fillStyle = coatGrad;
+      ctx.strokeStyle = "#2b1d12";
+      ctx.lineWidth = 1.25;
+      drawRoundedRectPath(ctx, -8.2, -5.8, 16.4, 13.6, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Backpack shoulder straps
+      ctx.fillStyle = "#4d3522";
+      ctx.fillRect(-5.6, -5.6, 2.2, 10.6);
+      ctx.fillRect(3.4, -5.6, 2.2, 10.6);
+
+      // Belt & brass buckle
+      ctx.fillStyle = "#3a2518";
+      ctx.fillRect(-8, 3.6, 16, 2.6);
+      ctx.fillStyle = "#eab308";
+      ctx.fillRect(-2, 3.2, 4, 3.4);
+
+      // Teal scarf collar
+      ctx.fillStyle = "#14b8a6";
+      ctx.strokeStyle = "#0b524c";
+      ctx.lineWidth = 1.1;
+      drawRoundedRectPath(ctx, -7.2, -7.4, 14.4, 4.0, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Free left arm swinging
+      ctx.fillStyle = "#b78349";
+      ctx.strokeStyle = "#2b1d12";
+      ctx.lineWidth = 1.2;
+      drawRoundedRectPath(ctx, -11.4, -3.5 + stride * 2.5, 4.6, 8.8, 2.2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Lantern-holding right arm
+      drawRoundedRectPath(ctx, 6.8, -3.2 - stride * 1.4, 4.6, 8.4, 2.2);
+      ctx.fill();
+      ctx.stroke();
+      drawExplorerLantern(ctx, 12, 0.2 - stride * 1.2, lanternSway);
+
+      // Head & expressive face
+      ctx.fillStyle = "#f2c6a0";
+      ctx.strokeStyle = "#4a2e1d";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(0, -10.6, 6.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Eyes (periodic idle blink)
+      ctx.fillStyle = "#1e1612";
+      if (p.isBlinking) {
+        ctx.fillRect(-3.6, -10.6, 2.4, 0.9);
+        ctx.fillRect(1.2, -10.6, 2.4, 0.9);
+      } else {
+        ctx.beginPath();
+        ctx.arc(-2.4, -10.4, 1.15, 0, Math.PI * 2);
+        ctx.arc(2.4, -10.4, 1.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Hat
+      drawExplorerHat(ctx, -13.0 + hatLag * 0.4, bodyTilt * 0.8, "down");
+      ctx.restore();
+    } else if (isSide) {
+      // --- PROFILE VIEW (facing right; flipped cleanly for left) ---
+      const backLift = Math.max(0, -stride) * 2.8;
+      const frontLift = Math.max(0, stride) * 2.8;
+      drawExplorerBoot(ctx, -2.5 - stride * 5.0, 9.2 - backLift, 6.4, 5.6);
+      drawExplorerBoot(ctx, 2.5 + stride * 5.0, 9.2 - frontLift, 6.4, 5.6);
+
+      ctx.save();
+      ctx.translate(0, -bodyLift);
+      ctx.rotate(bodyTilt * 1.2 + 0.04 * w);
+
+      // Trailing teal scarf tail behind explorer
+      drawExplorerScarfTail(ctx, -5.2, -5.4, -1.0, t, w);
+
+      // Backpack mounted on rear
+      drawExplorerBackpack(ctx, -7.8, -4.4, 7.6, 10.6, false);
+
+      // Explorer coat profile
+      const sideGrad = ctx.createLinearGradient(-6, -6, 6, 8);
+      sideGrad.addColorStop(0, "#d4a064");
+      sideGrad.addColorStop(1, "#9a6938");
+      ctx.fillStyle = sideGrad;
+      ctx.strokeStyle = "#2b1d12";
+      ctx.lineWidth = 1.2;
+      drawRoundedRectPath(ctx, -5.4, -5.8, 11.4, 13.4, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Belt & buckle
+      ctx.fillStyle = "#3a2518";
+      ctx.fillRect(-5.2, 3.6, 11, 2.5);
+      ctx.fillStyle = "#eab308";
+      ctx.fillRect(3.2, 3.2, 2.5, 3.2);
+
+      // Scarf collar
+      ctx.fillStyle = "#14b8a6";
+      ctx.strokeStyle = "#0b524c";
+      ctx.lineWidth = 1.1;
+      drawRoundedRectPath(ctx, -5.2, -7.4, 10.6, 3.8, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Forward lantern-holding arm
+      ctx.fillStyle = "#b78349";
+      ctx.strokeStyle = "#2b1d12";
+      ctx.lineWidth = 1.2;
+      drawRoundedRectPath(ctx, 2.2 + stride * 1.4, -3.4, 8.2, 4.4, 2.2);
+      ctx.fill();
+      ctx.stroke();
+      drawExplorerLantern(ctx, 12.6 + stride * 1.4, -0.4, lanternSway);
+
+      // Profile head
+      ctx.fillStyle = "#f2c6a0";
+      ctx.strokeStyle = "#4a2e1d";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(1.2, -10.6, 6.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Side hair tuck
+      ctx.fillStyle = "#3c281c";
+      ctx.beginPath();
+      ctx.arc(-1.8, -10.8, 4.2, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.fill();
+
+      // Eye (with idle blink)
+      ctx.fillStyle = "#1e1612";
+      if (p.isBlinking) {
+        ctx.fillRect(3.0, -10.7, 2.2, 0.9);
+      } else {
+        ctx.beginPath();
+        ctx.arc(4.2, -10.4, 1.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Hat angled slightly forward
+      drawExplorerHat(ctx, -13.0 + hatLag * 0.4, 0.06 + bodyTilt * 0.7, "right");
+      ctx.restore();
+    }
 
     ctx.restore();
   }
@@ -1672,6 +2153,8 @@
       `State: ${game.state}`,
       `FPS: ${Math.round(game.fps)}`,
       `Player: (${p.x.toFixed(1)}, ${p.y.toFixed(1)})`,
+      `Anim: ${p.animState} (${p.facing})`,
+      `Spawn: (${RUIN.spawn.x}, ${RUIN.spawn.y})`,
       `Vel: (${p.vx.toFixed(1)}, ${p.vy.toFixed(1)})`,
       `Pointer: (${input.pointer.x.toFixed(0)}, ${input.pointer.y.toFixed(0)})`,
       `Chambers: ${RUIN.hiddenChambers.length} + sealed vault`,
@@ -1705,6 +2188,7 @@
     // Live environmental illumination underneath player
     renderChamberAtmosphere();
     renderBrazierLightPools();
+    renderExplorerLanternGlow();
 
     // Active explorer entity
     renderPlayer();
