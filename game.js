@@ -26,18 +26,18 @@
     COMPLETE: "complete",
   });
 
-  // Level metadata & scoring rules
+  // Level metadata & scoring rules (Level 1 has no time pressure)
   const LEVEL_CONFIG = Object.freeze({
     number: 1,
     name: "Sunken Sanctum",
-    timeLimit: 120, // seconds
+    timeLimit: null, // Relaxed exploration — no countdown timer in Level 1
     scorePerZone: 50,
     scorePerChamber: 100,
     scorePerClue: 75,
     scorePerArtifact: 250,
     artifactPickupRadius: 30,
-    clueInteractRadius: 48,
-    clueAutoCloseRadius: 76,
+    clueInteractRadius: 56,
+    clueAutoCloseRadius: 84,
   });
 
   // Ancient inscriptions & mysterious symbols the explorer can investigate
@@ -932,13 +932,18 @@
       gem.dataset.collected = String(Boolean(game.artifacts[idx] && game.artifacts[idx].collected));
     });
 
-    ui.timeValue.textContent = formatTime(game.timeRemaining);
-    if (game.timeRemaining <= 10) {
-      ui.timerPill.dataset.urgency = "critical";
-    } else if (game.timeRemaining <= 30) {
-      ui.timerPill.dataset.urgency = "warning";
-    } else {
+    if (LEVEL_CONFIG.timeLimit === null) {
+      ui.timeValue.textContent = "∞";
       ui.timerPill.dataset.urgency = "normal";
+    } else {
+      ui.timeValue.textContent = formatTime(game.timeRemaining);
+      if (game.timeRemaining <= 10) {
+        ui.timerPill.dataset.urgency = "critical";
+      } else if (game.timeRemaining <= 30) {
+        ui.timerPill.dataset.urgency = "warning";
+      } else {
+        ui.timerPill.dataset.urgency = "normal";
+      }
     }
 
     let statusText = game.currentZoneLabel;
@@ -2107,7 +2112,9 @@
       ui.endTitle.textContent = nextState === GAME_STATES.COMPLETE ? "ARTIFACTS RECOVERED" : "TIME UP";
       ui.endSubtitle.textContent =
         nextState === GAME_STATES.COMPLETE
-          ? `${LEVEL_CONFIG.name} cleared with ${formatTime(game.timeRemaining)} remaining.`
+          ? LEVEL_CONFIG.timeLimit === null
+            ? `${LEVEL_CONFIG.name} cleared in ${formatTime(game.elapsedTime)}.`
+            : `${LEVEL_CONFIG.name} cleared with ${formatTime(game.timeRemaining)} remaining.`
           : "The ancient ruin seals itself once more.";
       ui.endScore.textContent = String(game.score).padStart(4, "0");
       ui.endArtifacts.textContent = `${collected}/${game.artifacts.length}`;
@@ -2704,12 +2711,14 @@
   function update(dt) {
     game.elapsedTime += dt;
 
-    // Countdown expedition timer
-    game.timeRemaining = Math.max(0, game.timeRemaining - dt);
-    if (game.timeRemaining <= 0) {
-      clearMovementInput();
-      setState(GAME_STATES.TIME_UP);
-      return;
+    // Countdown expedition timer only when the level defines a time limit
+    if (LEVEL_CONFIG.timeLimit !== null) {
+      game.timeRemaining = Math.max(0, game.timeRemaining - dt);
+      if (game.timeRemaining <= 0) {
+        clearMovementInput();
+        setState(GAME_STATES.TIME_UP);
+        return;
+      }
     }
 
     const p = game.player;
