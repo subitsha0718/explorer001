@@ -22,7 +22,32 @@
     MENU: "menu",
     PLAYING: "playing",
     PAUSED: "paused",
+    TIME_UP: "timeup",
+    COMPLETE: "complete",
   });
+
+  // Level metadata & scoring rules
+  const LEVEL_CONFIG = Object.freeze({
+    number: 1,
+    name: "Sunken Sanctum",
+    timeLimit: 120, // seconds
+    scorePerZone: 50,
+    scorePerChamber: 100,
+    scorePerArtifact: 250,
+    artifactPickupRadius: 30,
+  });
+
+  // Named exploration zones covering main wings and the 3 hidden chambers
+  const EXPLORATION_ZONES = Object.freeze([
+    { id: "entrance", label: "ENTRANCE", x: 378, y: 400, w: 204, h: 132, isChamber: false },
+    { id: "plaza", label: "PLAZA", x: 368, y: 174, w: 224, h: 208, isChamber: false },
+    { id: "shrine", label: "NORTH SHRINE", x: 360, y: 34, w: 240, h: 140, isChamber: false },
+    { id: "west_wing", label: "WEST WING", x: 34, y: 220, w: 334, h: 130, isChamber: false },
+    { id: "east_wing", label: "EAST WING", x: 592, y: 228, w: 334, h: 174, isChamber: false },
+    { id: "nw_sanctum", label: "NW SANCTUM", x: 34, y: 34, w: 196, h: 162, isChamber: true },
+    { id: "ne_reliquary", label: "NE RELIQUARY", x: 730, y: 34, w: 196, h: 170, isChamber: true },
+    { id: "sw_alcove", label: "SW ALCOVE", x: 34, y: 374, w: 174, h: 132, isChamber: true },
+  ]);
 
   // Centralized ancient ruin layout (reusable for future collisions & discovery triggers)
   const RUIN = Object.freeze({
@@ -260,15 +285,32 @@
   const ruinCtx = ruinCanvas.getContext("2d");
 
   const ui = {
-    stateBadge: document.getElementById("stateBadge"),
+    levelValue: document.getElementById("levelValue"),
+    scoreValue: document.getElementById("scoreValue"),
+    artifactsPill: document.getElementById("artifactsPill"),
+    artifactsValue: document.getElementById("artifactsValue"),
+    artifactGems: Array.from(document.querySelectorAll("#artifactSlots .artifact-gem")),
+    timerPill: document.getElementById("timerPill"),
+    timeValue: document.getElementById("timeValue"),
+    explorePill: document.getElementById("explorePill"),
+    explorationStatus: document.getElementById("explorationStatus"),
+    explorationPercent: document.getElementById("explorationPercent"),
+    explorationFill: document.getElementById("explorationFill"),
     fpsReadout: document.getElementById("fpsReadout"),
     pauseBtn: document.getElementById("pauseBtn"),
     debugBtn: document.getElementById("debugBtn"),
     menuOverlay: document.getElementById("menuOverlay"),
     pauseOverlay: document.getElementById("pauseOverlay"),
+    endOverlay: document.getElementById("endOverlay"),
+    endTitle: document.getElementById("endTitle"),
+    endSubtitle: document.getElementById("endSubtitle"),
+    endScore: document.getElementById("endScore"),
+    endArtifacts: document.getElementById("endArtifacts"),
+    endExplored: document.getElementById("endExplored"),
     startBtn: document.getElementById("startBtn"),
     resumeBtn: document.getElementById("resumeBtn"),
     resetBtn: document.getElementById("resetBtn"),
+    playAgainBtn: document.getElementById("playAgainBtn"),
   };
 
   // Input state (tracks press order per axis for snappy opposing-key reversal)
@@ -301,6 +343,14 @@
   const game = {
     state: GAME_STATES.MENU,
     debug: false,
+    level: LEVEL_CONFIG.number,
+    score: 0,
+    timeRemaining: LEVEL_CONFIG.timeLimit,
+    artifacts: createInitialArtifacts(),
+    visitedZones: new Set(["entrance"]),
+    currentZoneLabel: "ENTRANCE",
+    hudSyncTimer: 0,
+    pickupBursts: [],
     elapsedTime: 0,
     ambientTime: 0,
     accumulator: 0,
@@ -312,6 +362,75 @@
     dpr: 1,
     player: createInitialPlayer(),
   };
+
+  function createInitialArtifacts() {
+    return RUIN.hiddenChambers.map((ch) => ({
+      id: ch.id,
+      x: ch.seal.x,
+      y: ch.seal.y,
+      color: ch.color,
+      collected: false,
+    }));
+  }
+
+  function formatTime(seconds) {
+    const clamped = Math.max(0, Math.ceil(seconds));
+    const mins = Math.floor(clamped / 60);
+    const secs = clamped % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function getExplorationPercent() {
+    return Math.round((game.visitedZones.size / EXPLORATION_ZONES.length) * 100);
+  }
+
+  function bumpHudPill(el) {
+    if (!el) return;
+    el.classList.remove("is-bump");
+    // Restart animation reliably
+    void el.offsetWidth;
+    el.classList.add("is-bump");
+  }
+
+  function syncHud() {
+    const collectedCount = game.artifacts.filter((a) => a.collected).length;
+    const totalArtifacts = game.artifacts.length;
+    const pct = getExplorationPercent();
+
+    ui.levelValue.textContent = String(game.level);
+    ui.scoreValue.textContent = String(game.score).padStart(4, "0");
+    ui.artifactsValue.textContent = `${collectedCount}/${totalArtifacts}`;
+
+    ui.artifactGems.forEach((gem, idx) => {
+      gem.dataset.collected = String(Boolean(game.artifacts[idx] && game.artifacts[idx].collected));
+    });
+
+    ui.timeValue.textContent = formatTime(game.timeRemaining);
+    if (game.timeRemaining <= 10) {
+      ui.timerPill.dataset.urgency = "critical";
+    } else if (game.timeRemaining <= 30) {
+      ui.timerPill.dataset.urgency = "warning";
+    } else {
+      ui.timerPill.dataset.urgency = "normal";
+    }
+
+    let statusText = game.currentZoneLabel;
+    if (game.state === GAME_STATES.MENU) {
+      statusText = "READY";
+    } else if (game.state === GAME_STATES.PAUSED) {
+      statusText = "PAUSED";
+    } else if (game.state === GAME_STATES.TIME_UP) {
+      statusText = "TIME UP";
+    } else if (game.state === GAME_STATES.COMPLETE) {
+      statusText = "COMPLETE";
+    } else if (pct === 100) {
+      statusText = "FULLY EXPLORED";
+    }
+
+    ui.explorationStatus.textContent = statusText;
+    ui.explorationPercent.textContent = `${pct}%`;
+    ui.explorationFill.style.width = `${pct}%`;
+  }
 
   function createInitialPlayer() {
     return {
@@ -543,16 +662,6 @@
       drawRoundedRectPath(c, -10, -10, 20, 20, 3);
       c.fill();
       c.stroke();
-
-      // Tiny glimmering artifact gem / rune crystal
-      c.fillStyle = `rgb(${ch.color[0]}, ${ch.color[1]}, ${ch.color[2]})`;
-      c.beginPath();
-      c.moveTo(0, -6);
-      c.lineTo(4.5, 0);
-      c.lineTo(0, 6);
-      c.lineTo(-4.5, 0);
-      c.closePath();
-      c.fill();
 
       c.restore();
 
@@ -1382,17 +1491,33 @@
     const isMenu = nextState === GAME_STATES.MENU;
     const isPlaying = nextState === GAME_STATES.PLAYING;
     const isPaused = nextState === GAME_STATES.PAUSED;
+    const isEnd = nextState === GAME_STATES.TIME_UP || nextState === GAME_STATES.COMPLETE;
 
     ui.menuOverlay.hidden = !isMenu;
     ui.pauseOverlay.hidden = !isPaused;
-    ui.pauseBtn.hidden = isMenu;
+    ui.endOverlay.hidden = !isEnd;
+    ui.pauseBtn.hidden = isMenu || isEnd;
     ui.pauseBtn.textContent = isPaused ? "Resume" : "Pause";
-    ui.stateBadge.textContent = nextState.toUpperCase();
+
+    if (isEnd) {
+      const collected = game.artifacts.filter((a) => a.collected).length;
+      const pct = getExplorationPercent();
+      ui.endTitle.textContent = nextState === GAME_STATES.COMPLETE ? "RELICS RECOVERED" : "TIME UP";
+      ui.endSubtitle.textContent =
+        nextState === GAME_STATES.COMPLETE
+          ? `${LEVEL_CONFIG.name} cleared with ${formatTime(game.timeRemaining)} remaining.`
+          : "The ancient ruin seals itself once more.";
+      ui.endScore.textContent = String(game.score).padStart(4, "0");
+      ui.endArtifacts.textContent = `${collected}/${game.artifacts.length}`;
+      ui.endExplored.textContent = `${pct}%`;
+    }
 
     if (isPlaying) {
       game.lastFrameTime = performance.now();
       game.accumulator = 0;
     }
+
+    syncHud();
   }
 
   function startGame() {
@@ -1426,8 +1551,17 @@
   function resetWorld() {
     clearMovementInput();
     game.player = createInitialPlayer();
+    game.level = LEVEL_CONFIG.number;
+    game.score = 0;
+    game.timeRemaining = LEVEL_CONFIG.timeLimit;
+    game.artifacts = createInitialArtifacts();
+    game.visitedZones = new Set(["entrance"]);
+    game.currentZoneLabel = "ENTRANCE";
+    game.pickupBursts = [];
     game.elapsedTime = 0;
     game.accumulator = 0;
+    game.hudSyncTimer = 0;
+    syncHud();
   }
 
   function toggleDebug() {
@@ -1513,7 +1647,7 @@
 
       if (code === "KeyR" && game.state !== GAME_STATES.MENU) {
         resetWorld();
-        if (game.state === GAME_STATES.PAUSED) {
+        if (game.state !== GAME_STATES.PLAYING) {
           setState(GAME_STATES.PLAYING);
         }
         return;
@@ -1737,8 +1871,82 @@
     p.contacts = Array.from(contacts);
   }
 
+  function spawnPickupBurst(x, y, color) {
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + Math.random() * 0.25;
+      const spd = 28 + Math.random() * 58;
+      game.pickupBursts.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        color,
+        life: 0,
+        maxLife: 0.45 + Math.random() * 0.25,
+      });
+    }
+  }
+
+  function updateExplorationAndArtifacts(p) {
+    let hudChanged = false;
+
+    // Check which named ruin zone the explorer is currently inside
+    for (let i = 0; i < EXPLORATION_ZONES.length; i++) {
+      const z = EXPLORATION_ZONES[i];
+      if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h) {
+        if (game.currentZoneLabel !== z.label) {
+          game.currentZoneLabel = z.label;
+          hudChanged = true;
+        }
+        if (!game.visitedZones.has(z.id)) {
+          game.visitedZones.add(z.id);
+          game.score += z.isChamber ? LEVEL_CONFIG.scorePerChamber : LEVEL_CONFIG.scorePerZone;
+          bumpHudPill(ui.explorePill);
+          bumpHudPill(ui.scoreValue.parentElement);
+          hudChanged = true;
+        }
+        break;
+      }
+    }
+
+    // Check artifact collection on hidden chamber relic plinths
+    const pickupSq = LEVEL_CONFIG.artifactPickupRadius * LEVEL_CONFIG.artifactPickupRadius;
+    for (let i = 0; i < game.artifacts.length; i++) {
+      const art = game.artifacts[i];
+      if (art.collected) continue;
+      const dx = p.x - art.x;
+      const dy = p.y - art.y;
+      if (dx * dx + dy * dy <= pickupSq) {
+        art.collected = true;
+        game.score += LEVEL_CONFIG.scorePerArtifact;
+        spawnPickupBurst(art.x, art.y, art.color);
+        bumpHudPill(ui.artifactsPill);
+        bumpHudPill(ui.scoreValue.parentElement);
+        hudChanged = true;
+      }
+    }
+
+    if (hudChanged) {
+      syncHud();
+    }
+
+    // Clear level once all relics are collected
+    if (game.artifacts.every((a) => a.collected)) {
+      clearMovementInput();
+      setState(GAME_STATES.COMPLETE);
+    }
+  }
+
   function update(dt) {
     game.elapsedTime += dt;
+
+    // Countdown expedition timer
+    game.timeRemaining = Math.max(0, game.timeRemaining - dt);
+    if (game.timeRemaining <= 0) {
+      clearMovementInput();
+      setState(GAME_STATES.TIME_UP);
+      return;
+    }
 
     const p = game.player;
     const axis = getMoveAxis();
@@ -1762,6 +1970,27 @@
     p.y += p.vy * dt;
 
     resolveRuinCollisions(p);
+    updateExplorationAndArtifacts(p);
+
+    // Update artifact pickup burst particles
+    for (let i = game.pickupBursts.length - 1; i >= 0; i--) {
+      const b = game.pickupBursts[i];
+      b.life += dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.vx *= 0.94;
+      b.vy *= 0.94;
+      if (b.life >= b.maxLife) {
+        game.pickupBursts.splice(i, 1);
+      }
+    }
+
+    // Periodic timer readout sync (~10 Hz to minimize DOM churn)
+    game.hudSyncTimer += dt;
+    if (game.hudSyncTimer >= 0.1) {
+      game.hudSyncTimer = 0;
+      syncHud();
+    }
 
     const speed = Math.hypot(p.vx, p.vy);
     const isMoving = hasInput || speed > 14;
@@ -2530,6 +2759,63 @@
     ctx.restore();
   }
 
+  function renderArtifacts() {
+    const t = game.ambientTime;
+
+    game.artifacts.forEach((art, idx) => {
+      if (art.collected) return;
+      const bob = Math.sin(t * 2.8 + idx * 1.6) * 2.2;
+      const [r, g, b] = art.color;
+
+      ctx.save();
+      ctx.translate(art.x, art.y + bob);
+
+      // Soft pulsing gem glow
+      const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, 16);
+      glow.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.65)`);
+      glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Faceted diamond relic crystal
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      ctx.strokeStyle = "#ecfeff";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(0, -7);
+      ctx.lineTo(5, 0);
+      ctx.lineTo(0, 7);
+      ctx.lineTo(-5, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Specular gleam
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(0, -5);
+      ctx.lineTo(2, -1);
+      ctx.lineTo(0, 0.5);
+      ctx.lineTo(-2, -1);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    });
+
+    // Pickup burst sparkles
+    game.pickupBursts.forEach((pt) => {
+      const alpha = 1 - pt.life / pt.maxLife;
+      const [r, g, b] = pt.color;
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 2.2 * alpha + 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
   function render() {
     // Blit pre-rendered ancient ruin architecture & stone textures
     ctx.drawImage(ruinCanvas, 0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
@@ -2538,6 +2824,7 @@
     renderChamberAtmosphere();
     renderBrazierLightPools();
     renderExplorerLanternGlow();
+    renderArtifacts();
 
     // Active explorer entity
     renderPlayer();
@@ -2610,6 +2897,11 @@
     });
     ui.pauseBtn.addEventListener("click", togglePause);
     ui.resetBtn.addEventListener("click", () => {
+      resetWorld();
+      setState(GAME_STATES.PLAYING);
+      canvas.focus();
+    });
+    ui.playAgainBtn.addEventListener("click", () => {
       resetWorld();
       setState(GAME_STATES.PLAYING);
       canvas.focus();

@@ -14,13 +14,50 @@
         Your browser does not support the HTML5 canvas element.
       </canvas>
 
-      <!-- Minimal in-frame HUD -->
-      <header class="hud" id="hud" aria-live="polite">
-        <div class="hud-group">
-          <span class="hud-badge" id="stateBadge">READY</span>
-          <span class="hud-item" id="fpsReadout" hidden>60 FPS</span>
+      <!-- Atmospheric In-Frame Game HUD -->
+      <header class="hud" id="hud" aria-label="Game status HUD" aria-live="polite">
+        <div class="hud-group hud-left">
+          <div class="hud-pill hud-level" title="Current level">
+            <span class="hud-label">LVL</span>
+            <span class="hud-value" id="levelValue">1</span>
+          </div>
+
+          <div class="hud-pill hud-score" title="Score">
+            <span class="hud-label">SCORE</span>
+            <span class="hud-value" id="scoreValue">0000</span>
+          </div>
+
+          <div class="hud-pill hud-artifacts" id="artifactsPill" title="Collected artifacts">
+            <span class="hud-label">RELICS</span>
+            <span class="artifact-slots" id="artifactSlots" aria-hidden="true">
+              <span class="artifact-gem" data-slot="0"></span>
+              <span class="artifact-gem" data-slot="1"></span>
+              <span class="artifact-gem" data-slot="2"></span>
+            </span>
+            <span class="hud-value" id="artifactsValue">0/3</span>
+          </div>
         </div>
-        <div class="hud-group">
+
+        <div class="hud-group hud-center">
+          <div class="hud-pill hud-timer" id="timerPill" data-urgency="normal" title="Remaining time">
+            <span class="timer-dot" aria-hidden="true"></span>
+            <span class="hud-label">TIME</span>
+            <span class="hud-value" id="timeValue">02:00</span>
+          </div>
+        </div>
+
+        <div class="hud-group hud-right">
+          <div class="hud-pill hud-explore" id="explorePill" title="Exploration status">
+            <div class="explore-top">
+              <span class="hud-label" id="explorationStatus">READY</span>
+              <span class="hud-value" id="explorationPercent">0%</span>
+            </div>
+            <div class="explore-track" aria-hidden="true">
+              <div class="explore-fill" id="explorationFill"></div>
+            </div>
+          </div>
+
+          <span class="hud-item" id="fpsReadout" hidden>60 FPS</span>
           <button type="button" class="hud-btn" id="pauseBtn" aria-label="Pause game" hidden>
             Pause
           </button>
@@ -49,10 +86,35 @@
       <section class="overlay" id="pauseOverlay" role="dialog" aria-modal="false" aria-labelledby="pauseTitle" hidden>
         <div class="overlay-card">
           <h2 class="overlay-title" id="pauseTitle">PAUSED</h2>
-          <p class="overlay-subtitle">Game loop suspended</p>
+          <p class="overlay-subtitle">Expedition suspended</p>
           <div class="overlay-actions">
             <button type="button" class="primary-btn" id="resumeBtn">Resume</button>
             <button type="button" class="secondary-btn" id="resetBtn">Reset</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- End Overlay (Time Up / All Relics Collected) -->
+      <section class="overlay" id="endOverlay" role="dialog" aria-modal="false" aria-labelledby="endTitle" hidden>
+        <div class="overlay-card">
+          <h2 class="overlay-title" id="endTitle">TIME UP</h2>
+          <p class="overlay-subtitle" id="endSubtitle">The ruin seals itself once more.</p>
+          <dl class="summary-stats">
+            <div>
+              <dt>Score</dt>
+              <dd id="endScore">0000</dd>
+            </div>
+            <div>
+              <dt>Relics</dt>
+              <dd id="endArtifacts">0/3</dd>
+            </div>
+            <div>
+              <dt>Explored</dt>
+              <dd id="endExplored">0%</dd>
+            </div>
+          </dl>
+          <div class="overlay-actions">
+            <button type="button" class="primary-btn" id="playAgainBtn">Play Again</button>
           </div>
         </div>
       </section>
