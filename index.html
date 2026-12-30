@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Explorer — HTML5 Canvas Game</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <main class="game-shell" aria-label="Game viewport">
+    <div class="canvas-stage" id="canvasStage">
+      <canvas id="gameCanvas" width="960" height="540" aria-label="Game canvas">
+        Your browser does not support the HTML5 canvas element.
+      </canvas>
+
+      <!-- Minimal in-frame HUD -->
+      <header class="hud" id="hud" aria-live="polite">
+        <div class="hud-group">
+          <span class="hud-badge" id="stateBadge">READY</span>
+          <span class="hud-item" id="fpsReadout" hidden>60 FPS</span>
+        </div>
+        <div class="hud-group">
+          <button type="button" class="hud-btn" id="pauseBtn" aria-label="Pause game" hidden>
+            Pause
+          </button>
+          <button type="button" class="hud-btn" id="debugBtn" aria-pressed="false" title="Toggle debug info (F3)">
+            Debug
+          </button>
+        </div>
+      </header>
+
+      <!-- Start / Menu Overlay -->
+      <section class="overlay" id="menuOverlay" role="dialog" aria-modal="false" aria-labelledby="menuTitle">
+        <div class="overlay-card">
+          <h1 class="overlay-title" id="menuTitle">EXPLORER</h1>
+          <p class="overlay-subtitle">Single-screen HTML5 Canvas foundation</p>
+          <button type="button" class="primary-btn" id="startBtn">Start Game</button>
+          <ul class="control-hints">
+            <li><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</li>
+            <li><kbd>P</kbd> / <kbd>Esc</kbd> Pause</li>
+            <li><kbd>R</kbd> Reset</li>
+            <li><kbd>F3</kbd> Debug</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section class="overlay" id="pauseOverlay" role="dialog" aria-modal="false" aria-labelledby="pauseTitle" hidden>
+        <div class="overlay-card">
+          <h2 class="overlay-title" id="pauseTitle">PAUSED</h2>
+          <p class="overlay-subtitle">Game loop suspended</p>
+          <div class="overlay-actions">
+            <button type="button" class="primary-btn" id="resumeBtn">Resume</button>
+            <button type="button" class="secondary-btn" id="resetBtn">Reset</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
