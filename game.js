@@ -464,6 +464,7 @@
     routePuzzle: createInitialRoutePuzzle(),
     hiddenPathActive: false,
     secretPassageOpen: false,
+    hazards: createInitialHazards(1),
     discoveredClues: new Set(),
     nearbyClueId: null,
     activeClueId: null,
@@ -2295,6 +2296,170 @@
     ];
   }
 
+  function createInitialHazards(level) {
+    const scale = level === 2 ? 1.3 : 1.0;
+    return {
+      // Cracked falling stone platforms / collapsing bridge
+      platforms: [
+        { id: "plat_west", x: 184, y: 266, w: 46, h: 32, state: "solid", timer: 0, kind: "platform" },
+        { id: "plat_east", x: 730, y: 266, w: 46, h: 32, state: "solid", timer: 0, kind: "platform" },
+        { id: "bridge_north", x: 446, y: 178, w: 68, h: 22, state: "solid", timer: 0, kind: "bridge" },
+      ],
+      // Moving ancient guardian statues
+      statues: [
+        { id: "statue_w", x: 260, y: 368, minX: 244, maxX: 364, vx: 58 * scale, r: 13, cooldown: 0 },
+        { id: "statue_e", x: 650, y: 368, minX: 596, maxX: 716, vx: -58 * scale, r: 13, cooldown: 0 },
+      ],
+    };
+  }
+
+  function updateHazards(p, dt) {
+    const h = game.hazards;
+    if (!h) return;
+
+    // Update falling stone platforms & collapsing bridge
+    for (let i = 0; i < h.platforms.length; i++) {
+      const pl = h.platforms[i];
+      const onPlatform =
+        p.x >= pl.x && p.x <= pl.x + pl.w && p.y >= pl.y && p.y <= pl.y + pl.h;
+
+      if (pl.state === "solid") {
+        if (onPlatform) {
+          pl.state = "shaking";
+          pl.timer = 0.65;
+        }
+      } else if (pl.state === "shaking") {
+        pl.timer -= dt;
+        if (pl.timer <= 0) {
+          pl.state = "fallen";
+          pl.timer = 2.4;
+          spawnPickupBurst(pl.x + pl.w / 2, pl.y + pl.h / 2, [148, 163, 184]);
+          if (onPlatform) {
+            game.score = Math.max(0, game.score - 20);
+            p.y += 22;
+            game.floatingPopups.push({
+              x: p.x,
+              y: p.y - 20,
+              text: pl.kind === "bridge" ? "Bridge collapsed! -20" : "Platform fell! -20",
+              color: [251, 146, 60],
+              life: 0,
+              maxLife: 1.0,
+            });
+            bumpHudPill(ui.scoreValue.parentElement);
+            syncHud();
+          }
+        }
+      } else if (pl.state === "fallen") {
+        pl.timer -= dt;
+        if (pl.timer <= 0) {
+          pl.state = "solid";
+          pl.timer = 0;
+        }
+      }
+    }
+
+    // Update moving ancient guardian statues
+    for (let i = 0; i < h.statues.length; i++) {
+      const st = h.statues[i];
+      st.x += st.vx * dt;
+      if (st.x < st.minX) {
+        st.x = st.minX;
+        st.vx = Math.abs(st.vx);
+      } else if (st.x > st.maxX) {
+        st.x = st.maxX;
+        st.vx = -Math.abs(st.vx);
+      }
+      if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);
+
+      const dx = p.x - st.x;
+      const dy = p.y - st.y;
+      const minDist = st.r + CONFIG.PLAYER_COLLIDER_RADIUS;
+      if (st.cooldown === 0 && dx * dx + dy * dy <= minDist * minDist) {
+        st.cooldown = 0.9;
+        const len = Math.max(1, Math.hypot(dx, dy));
+        p.vx = (dx / len) * 230;
+        p.vy = (dy / len) * 230;
+        game.score = Math.max(0, game.score - 30);
+        spawnPickupBurst(st.x, st.y, [248, 113, 113]);
+        game.floatingPopups.push({
+          x: p.x,
+          y: p.y - 20,
+          text: "Guardian statue! -30",
+          color: [251, 113, 133],
+          life: 0,
+          maxLife: 1.0,
+        });
+        bumpHudPill(ui.scoreValue.parentElement);
+        syncHud();
+      }
+    }
+  }
+
+  function renderHazards() {
+    const h = game.hazards;
+    if (!h) return;
+    const t = game.ambientTime;
+
+    // Falling platforms & collapsing bridge
+    h.platforms.forEach((pl) => {
+      ctx.save();
+      if (pl.state === "fallen") {
+        // Dark chasm pit outline
+        ctx.fillStyle = "rgba(3, 5, 9, 0.72)";
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.fillRect(pl.x, pl.y, pl.w, pl.h);
+        ctx.strokeRect(pl.x + 0.5, pl.y + 0.5, pl.w - 1, pl.h - 1);
+        ctx.setLineDash([]);
+      } else {
+        const shakeX = pl.state === "shaking" ? Math.sin(t * 48) * 2.5 : 0;
+        ctx.fillStyle = pl.state === "shaking" ? "#574137" : "#444c54";
+        ctx.strokeStyle =
+          pl.state === "shaking" ? "rgba(251, 146, 60, 0.9)" : "rgba(148, 163, 184, 0.4)";
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(pl.x + shakeX, pl.y, pl.w, pl.h);
+        ctx.strokeRect(pl.x + shakeX + 0.5, pl.y + 0.5, pl.w - 1, pl.h - 1);
+
+        // Fracture warning crack line
+        ctx.strokeStyle =
+          pl.state === "shaking" ? "rgba(253, 186, 116, 0.85)" : "rgba(15, 23, 42, 0.65)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(pl.x + shakeX + 8, pl.y + 4);
+        ctx.lineTo(pl.x + shakeX + pl.w / 2, pl.y + pl.h / 2);
+        ctx.lineTo(pl.x + shakeX + pl.w - 10, pl.y + pl.h - 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+
+    // Moving ancient guardian statues
+    h.statues.forEach((st) => {
+      ctx.save();
+      ctx.fillStyle = "rgba(4, 7, 11, 0.48)";
+      ctx.beginPath();
+      ctx.ellipse(st.x, st.y + 9, st.r * 0.95, st.r * 0.52, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Stone pedestal & statue torso
+      ctx.fillStyle = "#525860";
+      ctx.strokeStyle = "rgba(248, 113, 113, 0.65)";
+      ctx.lineWidth = 1.6;
+      drawRoundedRectPath(ctx, st.x - st.r, st.y - st.r, st.r * 2, st.r * 2, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing sentinel eyes
+      ctx.fillStyle = "#fb7185";
+      ctx.beginPath();
+      ctx.arc(st.x - 4, st.y - 2, 2.2, 0, Math.PI * 2);
+      ctx.arc(st.x + 4, st.y - 2, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
   function createMovingBlockers(level) {
     const speedScale = level === 2 ? 1.4 : 1.0;
     return [
@@ -2456,6 +2621,7 @@
     game.sentinels = createLevel2Sentinels();
     game.blockers = createMovingBlockers(2);
     game.rotators = createRotatingBarriers(2);
+    game.hazards = createInitialHazards(2);
     game.nearbyGateId = null;
     game.selectedArtifactId = null;
     game.discoveredClues = new Set();
@@ -2585,6 +2751,7 @@
     game.sentinels = [];
     game.blockers = createMovingBlockers(1);
     game.rotators = createRotatingBarriers(1);
+    game.hazards = createInitialHazards(1);
     game.score = 0;
     game.timeRemaining = LEVEL_CONFIG.timeLimit;
     game.artifacts = createInitialArtifacts();
@@ -3247,6 +3414,7 @@
     p.y += p.vy * dt;
 
     updateMovingMechanisms(dt);
+    updateHazards(p, dt);
     resolveRuinCollisions(p);
     updateLevel2Obstacles(p, dt);
     updateRoutePuzzle(p, dt);
@@ -4487,6 +4655,7 @@
     renderLevel2Environment();
     renderExplorerLanternGlow();
     renderSecretPathways();
+    renderHazards();
     renderRoutePuzzle();
     renderExitGate();
     renderAncientGates();
