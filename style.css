@@ -173,10 +173,24 @@ body {
   transition: background-color 180ms ease, box-shadow 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
 
-.artifact-gem[data-collected="true"] {
+.artifact-gem[data-collected="true"][data-kind="key"] {
+  background: var(--accent-amber);
+  border-color: #fef3c7;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
+  transform: rotate(45deg) scale(1.1);
+}
+
+.artifact-gem[data-collected="true"][data-kind="crystal"] {
   background: var(--accent-teal);
   border-color: #ccfbf1;
   box-shadow: 0 0 8px rgba(94, 234, 212, 0.85);
+  transform: rotate(45deg) scale(1.1);
+}
+
+.artifact-gem[data-collected="true"][data-kind="relic"] {
+  background: #c084fc;
+  border-color: #f3e8ff;
+  box-shadow: 0 0 8px rgba(192, 132, 252, 0.9);
   transform: rotate(45deg) scale(1.1);
 }
 

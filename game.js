@@ -435,6 +435,7 @@
     currentZoneLabel: "ENTRANCE",
     hudSyncTimer: 0,
     pickupBursts: [],
+    floatingPopups: [],
     elapsedTime: 0,
     ambientTime: 0,
     accumulator: 0,
@@ -448,13 +449,61 @@
   };
 
   function createInitialArtifacts() {
-    return RUIN.hiddenChambers.map((ch) => ({
-      id: ch.id,
-      x: ch.seal.x,
-      y: ch.seal.y,
-      color: ch.color,
-      collected: false,
-    }));
+    return [
+      // Golden Keys
+      {
+        id: "key_west",
+        kind: "key",
+        name: "Golden Key",
+        points: 200,
+        x: 274,
+        y: 276,
+        color: [251, 191, 36],
+        collected: false,
+      },
+      {
+        id: "key_east",
+        kind: "key",
+        name: "Golden Key",
+        points: 200,
+        x: 686,
+        y: 276,
+        color: [251, 191, 36],
+        collected: false,
+      },
+      // Crystal Fragments (inside the 3 hidden chambers)
+      ...RUIN.hiddenChambers.map((ch) => ({
+        id: `crystal_${ch.id}`,
+        kind: "crystal",
+        name: "Crystal Fragment",
+        points: 250,
+        x: ch.seal.x,
+        y: ch.seal.y,
+        color: ch.color,
+        collected: false,
+      })),
+      // Mysterious Relics
+      {
+        id: "relic_shrine",
+        kind: "relic",
+        name: "Mysterious Relic",
+        points: 350,
+        x: 480,
+        y: 168,
+        color: [192, 132, 252],
+        collected: false,
+      },
+      {
+        id: "relic_vault",
+        kind: "relic",
+        name: "Mysterious Relic",
+        points: 350,
+        x: 682,
+        y: 468,
+        color: [192, 132, 252],
+        collected: false,
+      },
+    ];
   }
 
   function formatTime(seconds) {
@@ -1587,7 +1636,7 @@
     if (isEnd) {
       const collected = game.artifacts.filter((a) => a.collected).length;
       const pct = getExplorationPercent();
-      ui.endTitle.textContent = nextState === GAME_STATES.COMPLETE ? "RELICS RECOVERED" : "TIME UP";
+      ui.endTitle.textContent = nextState === GAME_STATES.COMPLETE ? "ARTIFACTS RECOVERED" : "TIME UP";
       ui.endSubtitle.textContent =
         nextState === GAME_STATES.COMPLETE
           ? `${LEVEL_CONFIG.name} cleared with ${formatTime(game.timeRemaining)} remaining.`
@@ -1651,6 +1700,7 @@
     game.visitedZones = new Set(["entrance"]);
     game.currentZoneLabel = "ENTRANCE";
     game.pickupBursts = [];
+    game.floatingPopups = [];
     game.elapsedTime = 0;
     game.accumulator = 0;
     game.hudSyncTimer = 0;
@@ -2104,7 +2154,7 @@
       }
     }
 
-    // Check artifact collection on hidden chamber relic plinths
+    // Check artifact collection (Golden Keys, Crystal Fragments, Mysterious Relics)
     const pickupSq = LEVEL_CONFIG.artifactPickupRadius * LEVEL_CONFIG.artifactPickupRadius;
     for (let i = 0; i < game.artifacts.length; i++) {
       const art = game.artifacts[i];
@@ -2113,8 +2163,17 @@
       const dy = p.y - art.y;
       if (dx * dx + dy * dy <= pickupSq) {
         art.collected = true;
-        game.score += LEVEL_CONFIG.scorePerArtifact;
+        const pts = art.points || LEVEL_CONFIG.scorePerArtifact;
+        game.score += pts;
         spawnPickupBurst(art.x, art.y, art.color);
+        game.floatingPopups.push({
+          x: art.x,
+          y: art.y - 12,
+          text: `+${pts} ${art.name}`,
+          color: art.color,
+          life: 0,
+          maxLife: 1.15,
+        });
         bumpHudPill(ui.artifactsPill);
         bumpHudPill(ui.scoreValue.parentElement);
         hudChanged = true;
@@ -2177,6 +2236,16 @@
       b.vy *= 0.94;
       if (b.life >= b.maxLife) {
         game.pickupBursts.splice(i, 1);
+      }
+    }
+
+    // Update floating pickup score popups
+    for (let i = game.floatingPopups.length - 1; i >= 0; i--) {
+      const pop = game.floatingPopups[i];
+      pop.life += dt;
+      pop.y -= 24 * dt;
+      if (pop.life >= pop.maxLife) {
+        game.floatingPopups.splice(i, 1);
       }
     }
 
@@ -2954,6 +3023,75 @@
     ctx.restore();
   }
 
+  function drawArtifactKey(c) {
+    // Ornate golden key
+    c.strokeStyle = "#fef3c7";
+    c.fillStyle = "#fbbf24";
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.arc(-4.5, 0, 3.8, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+
+    c.beginPath();
+    c.moveTo(-0.5, 0);
+    c.lineTo(8, 0);
+    c.moveTo(4.5, 0);
+    c.lineTo(4.5, 3.8);
+    c.moveTo(7.5, 0);
+    c.lineTo(7.5, 2.8);
+    c.stroke();
+  }
+
+  function drawArtifactCrystal(c, r, g, b) {
+    // Faceted crystal fragment
+    c.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    c.strokeStyle = "#ecfeff";
+    c.lineWidth = 1.1;
+    c.beginPath();
+    c.moveTo(0, -7.5);
+    c.lineTo(5.2, 0);
+    c.lineTo(0, 7.5);
+    c.lineTo(-5.2, 0);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    c.fillStyle = "#ffffff";
+    c.beginPath();
+    c.moveTo(0, -5);
+    c.lineTo(2, -1);
+    c.lineTo(0, 0.5);
+    c.lineTo(-2, -1);
+    c.closePath();
+    c.fill();
+  }
+
+  function drawArtifactRelic(c, t) {
+    // Mysterious arcane relic: rotating outer ring + glowing violet core
+    c.save();
+    c.rotate(t * 1.1);
+    c.strokeStyle = "#e9d5ff";
+    c.lineWidth = 1.3;
+    c.beginPath();
+    c.arc(0, 0, 7, 0, Math.PI * 2);
+    c.stroke();
+
+    c.fillStyle = "#c084fc";
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      c.beginPath();
+      c.arc(Math.cos(a) * 7, Math.sin(a) * 7, 1.7, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+
+    c.fillStyle = "#f3e8ff";
+    c.beginPath();
+    c.arc(0, 0, 3.2, 0, Math.PI * 2);
+    c.fill();
+  }
+
   function renderArtifacts() {
     const t = game.ambientTime;
 
@@ -2965,37 +3103,22 @@
       ctx.save();
       ctx.translate(art.x, art.y + bob);
 
-      // Soft pulsing gem glow
-      const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, 16);
+      // Soft pulsing aura
+      const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, 17);
       glow.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.65)`);
       glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
       ctx.fill();
 
-      // Faceted diamond relic crystal
-      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-      ctx.strokeStyle = "#ecfeff";
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(0, -7);
-      ctx.lineTo(5, 0);
-      ctx.lineTo(0, 7);
-      ctx.lineTo(-5, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Specular gleam
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.moveTo(0, -5);
-      ctx.lineTo(2, -1);
-      ctx.lineTo(0, 0.5);
-      ctx.lineTo(-2, -1);
-      ctx.closePath();
-      ctx.fill();
+      if (art.kind === "key") {
+        drawArtifactKey(ctx);
+      } else if (art.kind === "relic") {
+        drawArtifactRelic(ctx, t);
+      } else {
+        drawArtifactCrystal(ctx, r, g, b);
+      }
 
       ctx.restore();
     });
@@ -3009,6 +3132,18 @@
       ctx.arc(pt.x, pt.y, 2.2 * alpha + 0.8, 0, Math.PI * 2);
       ctx.fill();
     });
+
+    // Floating pickup score popups
+    ctx.save();
+    ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    game.floatingPopups.forEach((pop) => {
+      const alpha = Math.max(0, 1 - pop.life / pop.maxLife);
+      const [r, g, b] = pop.color;
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      ctx.fillText(pop.text, pop.x, pop.y);
+    });
+    ctx.restore();
   }
 
   function drawClueSymbol(c, symbol, r) {
