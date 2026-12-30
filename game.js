@@ -8,7 +8,8 @@
     MAX_DT: 0.05, // Clamp delta time (seconds) to avoid big simulation jumps
     FIXED_STEP: 1 / 60,
     PLAYER_RADIUS: 14,
-    PLAYER_COLLIDER_RADIUS: 10,
+    PLAYER_COLLIDER_RADIUS: 9.5,
+    PLAYER_FOOT_OFFSET_Y: 6,
     PLAYER_SPEED: 225,
     PLAYER_ACCEL: 16,
     PLAYER_DECEL: 18,
@@ -136,6 +137,21 @@
       { x: 410, y: 350, phase: 4.5 },
       { x: 550, y: 350, phase: 5.8 },
     ],
+    // Interactive/solid environmental props shared by renderer and collision system
+    props: [
+      // NW Sanctum Vault
+      { kind: "chest", chamber: "nw_sanctum", x: 58, y: 60, w: 30, h: 18 },
+      { kind: "urn", chamber: "nw_sanctum", x: 188, y: 70, r: 6.5 },
+      { kind: "plinth", chamber: "nw_sanctum", x: 102, y: 98, w: 20, h: 20 },
+      // NE Reliquary Crypt
+      { kind: "altar", chamber: "ne_reliquary", x: 758, y: 56, w: 36, h: 70 },
+      { kind: "urn", chamber: "ne_reliquary", x: 892, y: 162, r: 6.5 },
+      { kind: "plinth", chamber: "ne_reliquary", x: 832, y: 96, w: 20, h: 20 },
+      // SW Collapsed Alcove
+      { kind: "chest", chamber: "sw_alcove", x: 62, y: 466, w: 28, h: 16 },
+      { kind: "urn", chamber: "sw_alcove", x: 164, y: 404, r: 6.5 },
+      { kind: "plinth", chamber: "sw_alcove", x: 100, y: 430, w: 20, h: 20 },
+    ],
     // Diagonal volumetric moonlight beams entering from ceiling fractures
     lightShafts: [
       { x: 245, y: 0, width: 118, alpha: 0.055, skew: 195 },
@@ -143,6 +159,84 @@
       { x: 668, y: 0, width: 96, alpha: 0.045, skew: 185 },
     ],
   });
+
+  // Precompute unified static colliders once from the RUIN layout
+  function buildRuinColliders() {
+    const list = [];
+
+    // Walls (perimeter, hidden chambers, interior flanks, vault partition)
+    RUIN.walls.forEach((w) => {
+      list.push({ shape: "rect", category: "wall", x: w.x, y: w.y, w: w.w, h: w.h });
+    });
+
+    // Northern monolith dais
+    const m = RUIN.monolith;
+    list.push({
+      shape: "rect",
+      category: "monolith",
+      x: m.x - m.w / 2 - 8,
+      y: m.y - m.h / 2 + 4,
+      w: m.w + 16,
+      h: m.h + 14,
+    });
+
+    // SE sealed stone double doors
+    const v = RUIN.sealedVault;
+    list.push({ shape: "rect", category: "vault", x: v.x, y: v.y, w: v.w, h: v.h });
+
+    // Broken upright pillars & fallen fluted column drums (oriented capsules)
+    RUIN.pillars.forEach((p) => {
+      list.push({
+        shape: "circle",
+        category: "pillar",
+        x: p.x,
+        y: p.y,
+        r: p.r * 0.96,
+      });
+
+      if (p.fallen) {
+        const fx = p.x + p.fallen.dx;
+        const fy = p.y + p.fallen.dy;
+        const half = Math.max(1, p.fallen.len / 2 - p.r * 0.65);
+        const ux = Math.cos(p.fallen.ang);
+        const uy = Math.sin(p.fallen.ang);
+        list.push({
+          shape: "capsule",
+          category: "drum",
+          ax: fx - ux * half,
+          ay: fy - uy * half,
+          bx: fx + ux * half,
+          by: fy + uy * half,
+          r: p.r * 0.72,
+        });
+      }
+    });
+
+    // Iron-and-fire stone braziers
+    RUIN.braziers.forEach((b) => {
+      list.push({ shape: "circle", category: "brazier", x: b.x, y: b.y, r: 9.5 });
+    });
+
+    // Hidden chamber environmental props (chests, altar, urns, relic plinths)
+    RUIN.props.forEach((prop) => {
+      if (prop.kind === "urn") {
+        list.push({ shape: "circle", category: "prop", x: prop.x, y: prop.y, r: prop.r });
+      } else {
+        list.push({
+          shape: "rect",
+          category: "prop",
+          x: prop.x,
+          y: prop.y,
+          w: prop.w,
+          h: prop.h,
+        });
+      }
+    });
+
+    return list;
+  }
+
+  const RUIN_COLLIDERS = buildRuinColliders();
 
   // Deterministic PRNG (Mulberry32) so stone textures stay consistent every frame
   function createRng(seed) {
@@ -237,6 +331,7 @@
       radius: CONFIG.PLAYER_RADIUS,
       speed: CONFIG.PLAYER_SPEED,
       footsteps: [],
+      contacts: [],
     };
   }
 
@@ -461,19 +556,17 @@
 
       c.restore();
 
-      // Specific props per chamber for storytelling
-      if (ch.id === "nw_sanctum") {
-        // Scattered ancient scroll cylinders / fallen urn
-        drawAncientChest(c, 58, 60, 30, 18);
-        drawBrokenUrn(c, 188, 70, rng);
-      } else if (ch.id === "ne_reliquary") {
-        // Sunken crypt sarcophagus / stone altar
-        drawStoneAltar(c, 758, 56, 36, 70);
-        drawBrokenUrn(c, 892, 162, rng);
-      } else if (ch.id === "sw_alcove") {
-        drawAncientChest(c, 62, 466, 28, 16);
-        drawBrokenUrn(c, 164, 404, rng);
-      }
+      // Render environmental props for this chamber from the shared RUIN.props list
+      RUIN.props.forEach((prop) => {
+        if (prop.chamber !== ch.id || prop.kind === "plinth") return;
+        if (prop.kind === "chest") {
+          drawAncientChest(c, prop.x, prop.y, prop.w, prop.h);
+        } else if (prop.kind === "altar") {
+          drawStoneAltar(c, prop.x, prop.y, prop.w, prop.h);
+        } else if (prop.kind === "urn") {
+          drawBrokenUrn(c, prop.x, prop.y, rng);
+        }
+      });
     });
   }
 
@@ -1579,32 +1672,69 @@
     return true;
   }
 
+  function resolveCircleCapsule(p, radius, ax, ay, bx, by, cr) {
+    const abx = bx - ax;
+    const aby = by - ay;
+    const lenSq = abx * abx + aby * aby;
+    let t = 0;
+    if (lenSq > 1e-6) {
+      t = ((p.x - ax) * abx + (p.y - ay) * aby) / lenSq;
+      t = Math.max(0, Math.min(1, t));
+    }
+    const cx = ax + abx * t;
+    const cy = ay + aby * t;
+    return resolveCircleObstacle(p, radius, cx, cy, cr);
+  }
+
   function resolveRuinCollisions(p) {
     const r = CONFIG.PLAYER_COLLIDER_RADIUS;
-    const m = RUIN.monolith;
-    const v = RUIN.sealedVault;
+    const footOffY = CONFIG.PLAYER_FOOT_OFFSET_Y;
+    const contacts = new Set();
 
-    // Two iterations keep corners and tight doorway seams completely smooth
+    // Shift to the explorer's foot position for natural 2.5D depth against walls
+    p.y += footOffY;
+
+    // Two iterations keep corners, fallen drums, and tight doorway seams smooth
     for (let iter = 0; iter < 2; iter++) {
-      for (let i = 0; i < RUIN.walls.length; i++) {
-        const w = RUIN.walls[i];
-        resolveCircleRect(p, r, w.x, w.y, w.w, w.h);
+      for (let i = 0; i < RUIN_COLLIDERS.length; i++) {
+        const col = RUIN_COLLIDERS[i];
+        let hit = false;
+
+        if (col.shape === "rect") {
+          hit = resolveCircleRect(p, r, col.x, col.y, col.w, col.h);
+        } else if (col.shape === "circle") {
+          hit = resolveCircleObstacle(p, r, col.x, col.y, col.r);
+        } else if (col.shape === "capsule") {
+          hit = resolveCircleCapsule(p, r, col.ax, col.ay, col.bx, col.by, col.r);
+        }
+
+        if (hit) contacts.add(col.category);
       }
 
-      // Solid northern monolith shrine & SE sealed vault door
-      resolveCircleRect(p, r, m.x - m.w / 2 - 6, m.y - m.h / 2 + 2, m.w + 12, m.h + 10);
-      resolveCircleRect(p, r, v.x, v.y, v.w, v.h);
-
-      // Broken stone pillars
-      for (let i = 0; i < RUIN.pillars.length; i++) {
-        const pillar = RUIN.pillars[i];
-        resolveCircleObstacle(p, r, pillar.x, pillar.y, pillar.r * 0.92);
+      // Clamp to single-screen canvas boundaries (stops cleanly at south doorway edge)
+      if (p.x < r) {
+        p.x = r;
+        if (p.vx < 0) p.vx = 0;
+        contacts.add("boundary");
+      } else if (p.x > CONFIG.WIDTH - r) {
+        p.x = CONFIG.WIDTH - r;
+        if (p.vx > 0) p.vx = 0;
+        contacts.add("boundary");
       }
 
-      // Clamp to single-screen canvas boundaries (stops at southern entrance edge)
-      p.x = Math.max(r, Math.min(CONFIG.WIDTH - r, p.x));
-      p.y = Math.max(r, Math.min(CONFIG.HEIGHT - r - 8, p.y));
+      if (p.y < r) {
+        p.y = r;
+        if (p.vy < 0) p.vy = 0;
+        contacts.add("boundary");
+      } else if (p.y > CONFIG.HEIGHT - r - 2) {
+        p.y = CONFIG.HEIGHT - r - 2;
+        if (p.vy > 0) p.vy = 0;
+        contacts.add("boundary");
+      }
     }
+
+    p.y -= footOffY;
+    p.contacts = Array.from(contacts);
   }
 
   function update(dt) {
@@ -2295,12 +2425,76 @@
     ctx.restore();
   }
 
+  function renderDebugColliders() {
+    ctx.save();
+    ctx.lineWidth = 1.2;
+
+    for (let i = 0; i < RUIN_COLLIDERS.length; i++) {
+      const col = RUIN_COLLIDERS[i];
+      if (col.category === "wall" || col.category === "monolith" || col.category === "vault") {
+        ctx.strokeStyle = "rgba(248, 113, 113, 0.55)";
+        ctx.fillStyle = "rgba(248, 113, 113, 0.08)";
+      } else if (col.category === "pillar" || col.category === "drum") {
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.65)";
+        ctx.fillStyle = "rgba(251, 191, 36, 0.1)";
+      } else {
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+        ctx.fillStyle = "rgba(56, 189, 248, 0.12)";
+      }
+
+      if (col.shape === "rect") {
+        ctx.fillRect(col.x, col.y, col.w, col.h);
+        ctx.strokeRect(col.x + 0.5, col.y + 0.5, col.w - 1, col.h - 1);
+      } else if (col.shape === "circle") {
+        ctx.beginPath();
+        ctx.arc(col.x, col.y, col.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (col.shape === "capsule") {
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineWidth = col.r * 2;
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.12)";
+        ctx.beginPath();
+        ctx.moveTo(col.ax, col.ay);
+        ctx.lineTo(col.bx, col.by);
+        ctx.stroke();
+
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+        const ang = Math.atan2(col.by - col.ay, col.bx - col.ax);
+        ctx.beginPath();
+        ctx.arc(col.ax, col.ay, col.r, ang + Math.PI * 0.5, ang - Math.PI * 0.5);
+        ctx.arc(col.bx, col.by, col.r, ang - Math.PI * 0.5, ang + Math.PI * 0.5);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Explorer foot collider circle (green clear, coral when contacting)
+    const p = game.player;
+    const isHit = p.contacts.length > 0;
+    ctx.strokeStyle = isHit ? "rgba(251, 113, 133, 0.95)" : "rgba(74, 222, 128, 0.9)";
+    ctx.fillStyle = isHit ? "rgba(251, 113, 133, 0.25)" : "rgba(74, 222, 128, 0.18)";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y + CONFIG.PLAYER_FOOT_OFFSET_Y, CONFIG.PLAYER_COLLIDER_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   function renderDebugOverlay() {
     if (!game.debug) return;
+
+    renderDebugColliders();
 
     const p = game.player;
     const axis = getMoveAxis();
     const speed = Math.hypot(p.vx, p.vy);
+    const contactLabel = p.contacts.length > 0 ? p.contacts.join(", ") : "none";
     const lines = [
       `World: ${CONFIG.WIDTH}x${CONFIG.HEIGHT} @ ${game.dpr}x DPR`,
       `State: ${game.state}`,
@@ -2309,9 +2503,10 @@
       `Anim: ${p.animState} (${p.facing})`,
       `Input: (${axis.x.toFixed(2)}, ${axis.y.toFixed(2)})`,
       `Vel: (${p.vx.toFixed(1)}, ${p.vy.toFixed(1)}) | ${Math.round(speed)} px/s`,
+      `Contacts: ${p.contacts.length} (${contactLabel})`,
+      `Colliders: ${RUIN_COLLIDERS.length}`,
       `Spawn: (${RUIN.spawn.x}, ${RUIN.spawn.y})`,
       `Pointer: (${input.pointer.x.toFixed(0)}, ${input.pointer.y.toFixed(0)})`,
-      `Chambers: ${RUIN.hiddenChambers.length} + sealed vault`,
     ];
 
     ctx.save();
