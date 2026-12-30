@@ -407,6 +407,10 @@
     endArtifacts: document.getElementById("endArtifacts"),
     endClues: document.getElementById("endClues"),
     endExplored: document.getElementById("endExplored"),
+    bdArtifacts: document.getElementById("bdArtifacts"),
+    bdClues: document.getElementById("bdClues"),
+    bdExploration: document.getElementById("bdExploration"),
+    bdCompletion: document.getElementById("bdCompletion"),
     startBtn: document.getElementById("startBtn"),
     resumeBtn: document.getElementById("resumeBtn"),
     resetBtn: document.getElementById("resetBtn"),
@@ -2209,6 +2213,15 @@
     if (isEnd) {
       const collected = game.artifacts.filter((a) => a.collected).length;
       const pct = getExplorationPercent();
+      const artPts = game.artifacts.reduce((sum, a) => sum + (a.collected ? (a.points || LEVEL_CONFIG.scorePerArtifact) : 0), 0);
+      const cipherClues = CLUES.filter((c) => c.cipherIndex);
+      const cipherBonus = cipherClues.every((c) => game.discoveredClues.has(c.id)) ? 200 : 0;
+      const cluePts = game.discoveredClues.size * LEVEL_CONFIG.scorePerClue + cipherBonus;
+      const explorePts = EXPLORATION_ZONES.reduce(
+        (sum, z) => sum + (game.visitedZones.has(z.id) && z.id !== "entrance" ? (z.isChamber ? LEVEL_CONFIG.scorePerChamber : LEVEL_CONFIG.scorePerZone) : 0),
+        0
+      );
+      const completionPts = Math.max(0, game.score - (artPts + cluePts + explorePts));
       const levelName = game.level === 2 ? "Obsidian Temple" : LEVEL_CONFIG.name;
       ui.endTitle.textContent =
         nextState === GAME_STATES.COMPLETE
@@ -2226,6 +2239,10 @@
       ui.endArtifacts.textContent = `${collected}/${game.artifacts.length}`;
       ui.endClues.textContent = `${game.discoveredClues.size}/${CLUES.length}`;
       ui.endExplored.textContent = `${pct}%`;
+      if (ui.bdArtifacts) ui.bdArtifacts.textContent = `+${artPts}`;
+      if (ui.bdClues) ui.bdClues.textContent = `+${cluePts}`;
+      if (ui.bdExploration) ui.bdExploration.textContent = `+${explorePts}`;
+      if (ui.bdCompletion) ui.bdCompletion.textContent = `+${completionPts}`;
       if (ui.nextLevelBtn) {
         ui.nextLevelBtn.hidden = !(nextState === GAME_STATES.COMPLETE && game.level === 1);
       }
